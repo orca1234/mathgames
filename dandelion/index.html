@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="민들레(Dandelions) 플레이어 vs AI 퍼즐 게임" />
+  <title>민들레 게임</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="dandelion.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <!-- 상단 바 -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../index.html" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">DANDELIONS</span>
+          <h1>민들레</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <!-- 게임 탭 -->
+    <section id="panel-play" class="panel-play">
+      <!-- 설정 바 -->
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">역할</span>
+          <div class="seg-group" id="role-group">
+            <button type="button" class="seg-btn active" data-role="dandelion">민들레</button>
+            <button type="button" class="seg-btn" data-role="wind">바람</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+      </div>
+
+      <!-- 상태 HUD -->
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">현재 차례</span>
+          <strong class="hud-value" id="hud-turn">민들레 차례</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">남은 턴</span>
+          <strong class="hud-value mono" id="hud-left">민들레 7 / 바람 7</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">채운 칸</span>
+          <strong class="hud-value mono accent-red" id="hud-covered">0 / 25</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">빈 칸</span>
+          <strong class="hud-value mono" id="hud-empty">25</strong>
+        </div>
+      </div>
+
+      <!-- 보드 영역 (5x5 격자 + 순수 원형 8선 휠) -->
+      <main class="board-stage">
+        <div class="board-layout">
+          <svg id="meadow-svg" class="meadow-svg" viewBox="0 0 360 360" aria-label="민들레 5x5 판"></svg>
+          <svg id="wind-wheel-svg" class="wind-wheel-svg" viewBox="0 0 210 210" aria-label="바람 방향 휠"></svg>
+        </div>
+        <p class="status-text" id="status-text">민들레 차례 / 빈 칸 클릭</p>
+      </main>
+    </section>
+
+    <!-- 규칙 보기 탭 -->
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">목표</span>
+            <p>민들레는 25칸 전체 채우기. 바람은 1칸 이상 비우기.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">턴 수</span>
+            <p>민들레 선공. 각자 번갈아 7턴씩 진행.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">민들레</span>
+            <p>꽃이 없는 칸 클릭. 빨간 별표 설치.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">바람</span>
+            <p>원형 8선 끝 클릭. 모든 꽃에서 씨앗 직선 확산.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">제한</span>
+            <p>사용한 바람 방향은 노란 점 표시. 재사용 불가.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">승패</span>
+            <p>7턴 종료 시 빈 칸 0개면 민들레 승. 1개 이상이면 바람 승.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="rules-card">
+        <h2>AI 난이도</h2>
+        <div class="rules-grid three">
+          <div class="rule-item">
+            <span class="rule-tag easy">쉬움</span>
+            <p>유효 칸·남은 방향 중 무작위 선택.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag normal">보통</span>
+            <p>1수 앞 커버·방어 점수 평가.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag hard">어려움</span>
+            <p>2수 앞 상대 대응 예측 탐색.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 결과 모달 -->
+  <div class="modal-backdrop hidden" id="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
+    <div class="modal-card">
+      <span class="modal-tag" id="result-tag">게임 종료</span>
+      <h2 id="result-title">민들레 승리</h2>
+      <div class="modal-stats">
+        <div class="stat-row">
+          <span>최종 채운 칸</span>
+          <strong class="mono" id="result-covered">25 / 25</strong>
+        </div>
+        <div class="stat-row">
+          <span>남은 빈 칸</span>
+          <strong class="mono" id="result-empty">0</strong>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="dandelion.js"></script>
+</body>
+
+</html>
