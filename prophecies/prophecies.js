@@ -24,6 +24,7 @@ const tabRules = document.getElementById('tab-rules');
 const panelPlay = document.getElementById('panel-play');
 const panelRules = document.getElementById('panel-rules');
 
+const orderGroup = document.getElementById('order-group');
 const diffGroup = document.getElementById('diff-group');
 const btnNewGame = document.getElementById('btn-new-game');
 const paletteBar = document.getElementById('palette-bar');
@@ -41,6 +42,7 @@ const resultDetail = document.getElementById('result-detail');
 const btnResultRetry = document.getElementById('btn-result-retry');
 
 // 상태
+let turnOrderPref = 'player';
 let aiDifficulty = 'normal';
 let board = [];
 let currentTurn = 'player';
@@ -80,7 +82,7 @@ function clearTimers() {
 function startNewGame() {
   clearTimers();
   board = Array.from({ length: ROWS }, () => new Array(COLS).fill(null));
-  currentTurn = 'player';
+  currentTurn = turnOrderPref === 'random' ? (Math.random() < 0.5 ? 'player' : 'ai') : turnOrderPref;
   playerScore = 0;
   aiScore = 0;
   scoringPhase = false;
@@ -92,9 +94,16 @@ function startNewGame() {
 
   resultBanner.classList.add('hidden');
   paletteBar.classList.remove('hidden');
-  statusText.textContent = '숫자 또는 X 선택 후 빈 칸 클릭';
   updateHud();
   renderBoard();
+  if (currentTurn === 'ai') {
+    const prefix = turnOrderPref === 'random' ? '랜덤 결과: AI 선공 / ' : '';
+    statusText.textContent = `${prefix}AI 선택 중`;
+    scheduleAiTurn();
+  } else {
+    const prefix = turnOrderPref === 'random' ? '랜덤 결과: 내 선공 / ' : '';
+    statusText.textContent = `${prefix}숫자 또는 X 선택 후 빈 칸 클릭`;
+  }
 }
 
 function updateHud() {
@@ -436,6 +445,14 @@ function switchTab(tab) {
 
 tabPlay.addEventListener('click', () => switchTab('play'));
 tabRules.addEventListener('click', () => switchTab('rules'));
+
+orderGroup.querySelectorAll('.seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    turnOrderPref = btn.dataset.order;
+    orderGroup.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    startNewGame();
+  });
+});
 
 diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {

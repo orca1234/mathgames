@@ -17,7 +17,7 @@
     <!-- 상단 바 -->
     <header class="top-bar">
       <div class="brand-group">
-        <a href="../index.html" class="nav-btn" aria-label="목록 이동">목록</a>
+        <a href="../index.html#number" class="nav-btn" aria-label="목록 이동">목록</a>
         <div>
           <span class="sub-tag">SEQUENCIUM</span>
           <h1>수연</h1>
@@ -34,6 +34,15 @@
     <section id="panel-play" class="panel-play">
       <!-- 설정 바 -->
       <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">순서</span>
+          <div class="seg-group" id="order-group">
+            <button type="button" class="seg-btn active" data-order="player">선공</button>
+            <button type="button" class="seg-btn" data-order="ai">후공</button>
+            <button type="button" class="seg-btn" data-order="random">랜덤</button>
+          </div>
+        </div>
+
         <div class="option-group">
           <span class="option-label">판 크기</span>
           <div class="seg-group" id="size-group">
@@ -135,7 +144,7 @@
     </section>
   </div>
 
-  <script type="module" src="sequencium.js?v=2"></script>
+  <script type="module" src="sequencium.js?v=3"></script>
 </body>
 
 </html>

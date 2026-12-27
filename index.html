@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="아주 이상한 수학책 게임 모음" />
-  <title>아주 이상한 수학책 게임들</title>
+  <title>아주 이상한 수학책 </title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -15,61 +15,89 @@
 <body>
   <div class="hub-shell">
     <header class="hub-header">
-      <h1>게임 선택</h1>
+      <button type="button" class="back-btn hidden" id="btn-back-categories">&larr; 카테고리 목록</button>
+      <span class="hub-tag" id="hub-tag">MATH GAMES WITH BAD DRAWINGS</span>
+      <h1 id="hub-title">게임 카테고리 선택</h1>
+      <p id="hub-sub">카테고리 클릭 후 게임 선택</p>
     </header>
 
     <main class="hub-main">
-      <section class="games-grid" aria-label="게임 목록">
-        <!-- 민들레 게임 카드 -->
-        <a href="dandelion/index.html" class="game-card" id="card-dandelion">
+      <!-- 1단계: 카테고리 5개 선택 -->
+      <section class="category-grid" id="category-view" aria-label="게임 카테고리">
+        <button type="button" class="category-card spatial" data-cat="spatial">
           <div class="card-top">
-            <span class="badge red">PLAY</span>
+            <span class="category-tag spatial">SPATIAL GAMES</span>
+            <span class="category-count">6종</span>
           </div>
-          <h2>민들레</h2>
+          <h2>공간 게임</h2>
+          <p>민들레 · 점과 상자 · 포도송이 · 틱택토 · 중성자 · 질서와 혼돈</p>
           <div class="card-bottom">
-            <span>플레이어 vs AI · 규칙 탭</span>
-            <span class="action red">플레이 &rarr;</span>
+            <span>플레이 가능</span>
+            <span class="action spatial">열기 &rarr;</span>
           </div>
-        </a>
+        </button>
 
-        <!-- 점과 상자 게임 카드 -->
-        <a href="dotsandboxes/index.html" class="game-card" id="card-dotsandboxes">
+        <button type="button" class="category-card number" data-cat="number">
           <div class="card-top">
-            <span class="badge blue">PLAY</span>
+            <span class="category-tag number">NUMBER GAMES</span>
+            <span class="category-count">3종</span>
           </div>
-          <h2>점과 상자</h2>
+          <h2>숫자 게임</h2>
+          <p>수연 · 예언 · 블랙홀</p>
           <div class="card-bottom">
-            <span>AI 3단계 · 규칙 탭</span>
-            <span class="action blue">플레이 &rarr;</span>
+            <span>플레이 가능</span>
+            <span class="action number">열기 &rarr;</span>
           </div>
-        </a>
+        </button>
 
-        <!-- 수연 게임 카드 -->
-        <a href="sequencium/index.html" class="game-card" id="card-sequencium">
+        <button type="button" class="category-card combination" data-cat="combination">
           <div class="card-top">
-            <span class="badge brown">PLAY</span>
+            <span class="category-tag combination">COMBINATION GAMES</span>
+            <span class="category-count">1종</span>
           </div>
-          <h2>수연</h2>
+          <h2>조합 게임</h2>
+          <p>티코</p>
           <div class="card-bottom">
-            <span>AI 3단계 · 규칙 탭</span>
-            <span class="action brown">플레이 &rarr;</span>
+            <span>플레이 가능</span>
+            <span class="action combination">열기 &rarr;</span>
           </div>
-        </a>
+        </button>
 
-        <!-- 예언 게임 카드 -->
-        <a href="prophecies/index.html" class="game-card" id="card-prophecies">
+        <button type="button" class="category-card risk" data-cat="risk">
           <div class="card-top">
-            <span class="badge purple">PLAY</span>
+            <span class="category-tag risk">RISK &amp; REWARD GAMES</span>
+            <span class="category-count">준비 중</span>
           </div>
-          <h2>예언</h2>
+          <h2>위험과 보상 게임</h2>
+          <p>추후 게임 추가 예정</p>
           <div class="card-bottom">
-            <span>AI 3단계 · 규칙 탭</span>
-            <span class="action purple">플레이 &rarr;</span>
+            <span>준비 중</span>
+            <span class="action risk">열기 &rarr;</span>
           </div>
-        </a>
+        </button>
+
+        <button type="button" class="category-card info" data-cat="info">
+          <div class="card-top">
+            <span class="category-tag info">INFORMATION GAMES</span>
+            <span class="category-count">준비 중</span>
+          </div>
+          <h2>정보 게임</h2>
+          <p>추후 게임 추가 예정</p>
+          <div class="card-bottom">
+            <span>준비 중</span>
+            <span class="action info">열기 &rarr;</span>
+          </div>
+        </button>
+      </section>
+
+      <!-- 2단계: 선택한 카테고리의 게임 목록 -->
+      <section class="games-view hidden" id="games-view" aria-label="선택 카테고리 게임 목록">
+        <div class="games-grid" id="games-grid"></div>
       </section>
     </main>
   </div>
+
+  <script src="hub.js"></script>
 </body>
 
 </html>

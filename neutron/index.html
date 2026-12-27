@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="중성자(Neutron) 5x5 플레이어 vs AI 보드 게임" />
+  <title>중성자 (Neutron)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="neutron.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <!-- 상단 바 -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../index.html#spatial" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">NEUTRON</span>
+          <h1>중성자</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <!-- 게임 탭 -->
+    <section id="panel-play" class="panel-play">
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">순서</span>
+          <div class="seg-group" id="order-group">
+            <button type="button" class="seg-btn active" data-order="player">선공</button>
+            <button type="button" class="seg-btn" data-order="ai">후공</button>
+            <button type="button" class="seg-btn" data-order="random">랜덤</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">현재 차례</span>
+          <strong class="hud-value" id="hud-turn">플레이어 (노랑)</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">현재 단계</span>
+          <strong class="hud-value accent-blue" id="hud-step">첫 수: 말 이동</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">내 홈 줄</span>
+          <strong class="hud-value accent-yellow">맨 아래 줄</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">AI 홈 줄</span>
+          <strong class="hud-value">맨 위 줄</strong>
+        </div>
+      </div>
+
+      <main class="board-stage">
+        <svg id="board-svg" class="board-svg" viewBox="0 0 400 400" aria-label="중성자 5x5 판"></svg>
+        <p class="status-text" id="status-text">첫 수: 노란 말 1개 선택 후 끝까지 이동</p>
+
+        <div class="result-banner hidden" id="result-banner">
+          <div>
+            <strong id="result-title">플레이어 승리</strong>
+            <span id="result-detail">중성자 홈 도달</span>
+          </div>
+          <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+        </div>
+      </main>
+    </section>
+
+    <!-- 규칙 보기 탭 -->
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">첫 수</span>
+            <p>선공(노랑) 첫 턴은 중성자 제외. 내 말 1개만 이동.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">이후 턴</span>
+            <p>1단계: 파란 중성자(N) 8방위 1칸. 2단계: 내 말 1개 끝까지 이동.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">승리 #1</span>
+            <p>중성자가 내 홈 줄(아래쪽 노랑 / 위쪽 회색)에 도달.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">승리 #2</span>
+            <p>상대 턴에 중성자를 움직일 수 없게 가둠.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="rules-card">
+        <h2>AI 난이도</h2>
+        <div class="rules-grid three">
+          <div class="rule-item">
+            <span class="rule-tag easy">쉬움</span>
+            <p>패배 수 제외 후 무작위 선택.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag normal">보통</span>
+            <p>중성자를 위쪽 홈으로 유도.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag hard">어려움</span>
+            <p>상대 승리 차단 + 중성자 봉쇄 우선.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="neutron.js?v=2"></script>
+</body>
+
+</html>

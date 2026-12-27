@@ -17,7 +17,7 @@
     <!-- 상단 바 -->
     <header class="top-bar">
       <div class="brand-group">
-        <a href="../index.html" class="nav-btn" aria-label="목록 이동">목록</a>
+        <a href="../index.html#spatial" class="nav-btn" aria-label="목록 이동">목록</a>
         <div>
           <span class="sub-tag">DOTS AND BOXES</span>
           <h1>점과 상자</h1>
@@ -34,6 +34,15 @@
     <section id="panel-play" class="panel-play">
       <!-- 설정 바 -->
       <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">순서</span>
+          <div class="seg-group" id="order-group">
+            <button type="button" class="seg-btn active" data-order="player">선공</button>
+            <button type="button" class="seg-btn" data-order="ai">후공</button>
+            <button type="button" class="seg-btn" data-order="random">랜덤</button>
+          </div>
+        </div>
+
         <div class="option-group">
           <span class="option-label">점 크기</span>
           <div class="seg-group" id="size-group">
@@ -147,7 +156,7 @@
     </div>
   </div>
 
-  <script type="module" src="dots.js?v=3"></script>
+  <script type="module" src="dots.js?v=4"></script>
 </body>
 
 </html>

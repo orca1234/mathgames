@@ -20,6 +20,7 @@ const tabRules = document.getElementById('tab-rules');
 const panelPlay = document.getElementById('panel-play');
 const panelRules = document.getElementById('panel-rules');
 
+const orderGroup = document.getElementById('order-group');
 const sizeGroup = document.getElementById('size-group');
 const diffGroup = document.getElementById('diff-group');
 const btnNewGame = document.getElementById('btn-new-game');
@@ -37,6 +38,7 @@ const resultDetail = document.getElementById('result-detail');
 const btnResultRetry = document.getElementById('btn-result-retry');
 
 // 상태
+let turnOrderPref = 'player';
 let gridSize = 6;
 let aiDifficulty = 'normal';
 let board = [];
@@ -92,13 +94,20 @@ function startNewGame() {
   links.push({ fromR: last, fromC: last, toR: last - 1, toC: last - 1, owner: 'ai' });
   links.push({ fromR: last - 1, fromC: last - 1, toR: last - 2, toC: last - 2, owner: 'ai' });
 
-  currentTurn = 'player';
-  selectedCell = { r: 2, c: 2 }; // 시작 시 내 최대 수 자동 선택
+  currentTurn = turnOrderPref === 'random' ? (Math.random() < 0.5 ? 'player' : 'ai') : turnOrderPref;
+  selectedCell = currentTurn === 'player' ? { r: 2, c: 2 } : null;
   gameOver = false;
   resultBanner.classList.add('hidden');
-  statusText.textContent = '빨강 숫자 선택 후 인접 빈 칸 클릭';
   updateHud();
   renderBoard();
+  if (currentTurn === 'ai') {
+    const prefix = turnOrderPref === 'random' ? '랜덤 결과: AI 선공 / ' : '';
+    statusText.textContent = `${prefix}AI 선택 중`;
+    scheduleAiTurn();
+  } else {
+    const prefix = turnOrderPref === 'random' ? '랜덤 결과: 내 선공 / ' : '';
+    statusText.textContent = `${prefix}빨강 숫자 선택 후 인접 빈 칸 클릭`;
+  }
 }
 
 function countEmptyCells() {
@@ -425,6 +434,14 @@ function switchTab(tab) {
 
 tabPlay.addEventListener('click', () => switchTab('play'));
 tabRules.addEventListener('click', () => switchTab('rules'));
+
+orderGroup.querySelectorAll('.seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    turnOrderPref = btn.dataset.order;
+    orderGroup.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    startNewGame();
+  });
+});
 
 sizeGroup.querySelectorAll('.seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {

@@ -20,6 +20,7 @@ const tabRules = document.getElementById('tab-rules');
 const panelPlay = document.getElementById('panel-play');
 const panelRules = document.getElementById('panel-rules');
 
+const orderGroup = document.getElementById('order-group');
 const sizeGroup = document.getElementById('size-group');
 const diffGroup = document.getElementById('diff-group');
 const btnNewGame = document.getElementById('btn-new-game');
@@ -39,6 +40,7 @@ const resultAi = document.getElementById('result-ai');
 const btnResultRetry = document.getElementById('btn-result-retry');
 
 // 상태
+let turnOrderPref = 'player';
 let dotCount = 6; // 기본 6x6 점 (5x5 = 25상자)
 let aiDifficulty = 'normal';
 let drawnEdges = new Map(); // edgeKey -> 'player' | 'ai'
@@ -65,13 +67,21 @@ function startNewGame() {
   const boxCount = dotCount - 1;
   drawnEdges = new Map();
   boxes = Array.from({ length: boxCount }, () => new Array(boxCount).fill(null));
-  currentTurn = 'player';
+  currentTurn = turnOrderPref === 'random' ? (Math.random() < 0.5 ? 'player' : 'ai') : turnOrderPref;
   gameOver = false;
   hoverEdgeKey = null;
   lastEdgeKey = null;
   resultModal.classList.add('hidden');
   updateHud();
   renderBoard();
+  if (currentTurn === 'ai') {
+    const prefix = turnOrderPref === 'random' ? '랜덤 결과: AI 선공 / ' : '';
+    statusText.textContent = `${prefix}AI 선택 중`;
+    scheduleAiTurn();
+  } else {
+    const prefix = turnOrderPref === 'random' ? '랜덤 결과: 내 선공 / ' : '';
+    statusText.textContent = `${prefix}점 사이 선 클릭 연결`;
+  }
 }
 
 function getScores() {
@@ -338,6 +348,14 @@ function switchTab(tab) {
 
 tabPlay.addEventListener('click', () => switchTab('play'));
 tabRules.addEventListener('click', () => switchTab('rules'));
+
+orderGroup.querySelectorAll('.seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    turnOrderPref = btn.dataset.order;
+    orderGroup.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    startNewGame();
+  });
+});
 
 sizeGroup.querySelectorAll('.seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
