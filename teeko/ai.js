@@ -90,9 +90,8 @@ export function checkTeekoWin(board, owner) {
     }
   }
 
-  // 2. 2x2 정사각형 (기울어진 사각형 및 큰 사각형 제외)
-  {
-    const s = 1;
+  // 2. 2x2 ~ 5x5 축 정렬 정사각형 (기울어진 사각형 제외)
+  for (let s = 1; s < SIZE; s++) {
     for (let r = 0; r + s < SIZE; r++) {
       for (let c = 0; c + s < SIZE; c++) {
         if (
@@ -110,7 +109,7 @@ export function checkTeekoWin(board, owner) {
               { r: r + s, c: c + s },
               { r: r + s, c },
             ],
-            size: 2,
+            size: s + 1,
           };
         }
       }
@@ -150,9 +149,8 @@ function evaluateOwnerPotential(board, owner) {
     }
   }
 
-  // 2x2 정사각형 패턴
-  {
-    const s = 1;
+  // 2x2 ~ 5x5 축 정렬 정사각형 패턴
+  for (let s = 1; s < SIZE; s++) {
     for (let r = 0; r + s < SIZE; r++) {
       for (let c = 0; c + s < SIZE; c++) {
         const vals = [

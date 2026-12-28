@@ -202,11 +202,22 @@ body {
   border-radius: var(--radius-sm);
 }
 
+.badge.red { background: rgba(220, 38, 38, 0.1); color: #b91c1c; }
+.badge.orange { background: rgba(234, 88, 12, 0.1); color: #c2410c; }
+.badge.yellow { background: rgba(202, 138, 4, 0.12); color: #a16207; }
 .badge.green { background: rgba(22, 163, 74, 0.1); color: #15803d; }
-.badge.red { background: rgba(239, 68, 68, 0.1); color: #b91c1c; }
 .badge.blue { background: rgba(2, 132, 199, 0.1); color: #0369a1; }
-.badge.brown { background: rgba(120, 53, 15, 0.1); color: #78350f; }
+.badge.indigo { background: rgba(67, 56, 202, 0.1); color: #4338ca; }
 .badge.purple { background: rgba(124, 58, 237, 0.1); color: #6d28d9; }
+.badge.brown { background: rgba(120, 53, 15, 0.1); color: #78350f; }
+
+.game-card.red { border-top: 4px solid #dc2626; }
+.game-card.orange { border-top: 4px solid #ea580c; }
+.game-card.yellow { border-top: 4px solid #ca8a04; }
+.game-card.green { border-top: 4px solid #16a34a; }
+.game-card.blue { border-top: 4px solid #0284c7; }
+.game-card.indigo { border-top: 4px solid #4338ca; }
+.game-card.purple { border-top: 4px solid #7c3aed; }
 
 .game-card h2 {
   font-size: 1.22rem;
@@ -231,9 +242,13 @@ body {
 }
 
 .action.red { color: #b91c1c; }
+.action.orange { color: #c2410c; }
+.action.yellow { color: #a16207; }
+.action.green { color: #15803d; }
 .action.blue { color: #0369a1; }
-.action.brown { color: #78350f; }
+.action.indigo { color: #4338ca; }
 .action.purple { color: #6d28d9; }
+.action.brown { color: #78350f; }
 .action.spatial { color: #15803d; }
 .action.number { color: #6d28d9; }
 .action.combination { color: #0369a1; }

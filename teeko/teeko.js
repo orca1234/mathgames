@@ -10,7 +10,7 @@ import {
   chooseAiMove,
   chooseAiPlacement,
   getAdjacentEmpty,
-} from './ai.js?v=3';
+} from './ai.js?v=4';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 400;

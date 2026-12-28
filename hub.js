@@ -3,6 +3,8 @@
  * 카테고리 5종 -> 하위 게임 목록
  */
 
+const RAINBOW_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple'];
+
 const CATEGORIES = {
   spatial: {
     tag: 'SPATIAL GAMES',
@@ -20,19 +22,21 @@ const CATEGORIES = {
   number: {
     tag: 'NUMBER GAMES',
     title: '숫자 게임',
-    sub: '3종 플레이 가능',
+    sub: '4종 플레이 가능',
     games: [
       { id: 'sequencium', title: '수연', badge: 'brown', href: 'sequencium/index.html' },
       { id: 'prophecies', title: '예언', badge: 'purple', href: 'prophecies/index.html' },
       { id: 'blackhole', title: '블랙홀', badge: 'purple', href: 'blackhole/index.html' },
+      { id: 'chopsticks', title: '젓가락', badge: 'purple', href: 'chopsticks/index.html' },
     ],
   },
   combination: {
     tag: 'COMBINATION GAMES',
     title: '조합 게임',
-    sub: '1종 플레이 가능',
+    sub: '2종 플레이 가능',
     games: [
       { id: 'teeko', title: '티코', badge: 'blue', href: 'teeko/index.html' },
+      { id: 'neighbors', title: '이웃', badge: 'blue', href: 'neighbors/index.html' },
     ],
   },
   risk: {
@@ -90,16 +94,17 @@ function showCategory(catKey, updateHash = true) {
     empty.textContent = '추후 게임 추가 예정';
     gamesGrid.appendChild(empty);
   } else {
-    for (const g of cat.games) {
+    cat.games.forEach((g, idx) => {
+      const color = RAINBOW_COLORS[idx % RAINBOW_COLORS.length];
       const card = document.createElement('a');
       card.href = g.href;
-      card.className = 'game-card';
+      card.className = `game-card ${color}`;
       card.id = `card-${g.id}`;
 
       const top = document.createElement('div');
       top.className = 'card-top';
       const badge = document.createElement('span');
-      badge.className = `badge ${g.badge}`;
+      badge.className = `badge ${color}`;
       badge.textContent = 'PLAY';
       top.appendChild(badge);
 
@@ -109,7 +114,7 @@ function showCategory(catKey, updateHash = true) {
       const bottom = document.createElement('div');
       bottom.className = 'card-bottom';
       const action = document.createElement('span');
-      action.className = `action ${g.badge}`;
+      action.className = `action ${color}`;
       action.innerHTML = '플레이 &rarr;';
       bottom.appendChild(action);
 
@@ -117,7 +122,7 @@ function showCategory(catKey, updateHash = true) {
       card.appendChild(title);
       card.appendChild(bottom);
       gamesGrid.appendChild(card);
-    }
+    });
   }
 
   if (updateHash && window.location.hash !== `#${catKey}`) {
