@@ -33,14 +33,13 @@ export function getValidTaps(myHands, oppHands) {
 export function getValidSplits(myHands) {
   const [curL, curR] = myHands;
   const total = curL + curR;
-  if (total < 2) return [];
+  if (total < 1) return [];
 
   const moves = [];
   for (let nl = 0; nl <= Math.min(4, total); nl++) {
     const nr = total - nl;
     if (nr < 0 || nr > 4) continue;
     if (nl === curL && nr === curR) continue; // 변화 없음 제외
-    if (nl === curR && nr === curL) continue; // 단순 맞바꿈 제외
     moves.push({ type: 'split', hands: [nl, nr] });
   }
   return moves;

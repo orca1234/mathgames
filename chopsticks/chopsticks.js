@@ -7,7 +7,7 @@ import {
   getValidSplits,
   getWinner,
   stateKey,
-} from './ai.js?v=1';
+} from './ai.js?v=2';
 
 const HAND_LABELS = ['왼손', '오른손'];
 

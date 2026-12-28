@@ -33,10 +33,12 @@ const CATEGORIES = {
   combination: {
     tag: 'COMBINATION GAMES',
     title: '조합 게임',
-    sub: '2종 플레이 가능',
+    sub: '4종 플레이 가능',
     games: [
       { id: 'teeko', title: '티코', badge: 'blue', href: 'teeko/index.html' },
       { id: 'neighbors', title: '이웃', badge: 'blue', href: 'neighbors/index.html' },
+      { id: 'corners', title: '꼭짓점', badge: 'blue', href: 'corners/index.html' },
+      { id: 'amazons', title: '아마존', badge: 'blue', href: 'amazons/index.html' },
     ],
   },
   risk: {
