@@ -54,26 +54,14 @@
 
     const cx = window.innerWidth / 2;
     const cy = window.innerHeight / 2;
-    const endRadius = Math.hypot(cx, cy);
+    const endRadius = Math.ceil(Math.hypot(cx, cy));
+
+    root.style.setProperty('--vt-x', `${cx}px`);
+    root.style.setProperty('--vt-y', `${cy}px`);
+    root.style.setProperty('--vt-r', `${endRadius}px`);
 
     const transition = document.startViewTransition(() => {
       applyTheme(mode);
-    });
-
-    transition.ready.then(() => {
-      const clipPath = toDark
-        ? [`circle(0px at ${cx}px ${cy}px)`, `circle(${endRadius}px at ${cx}px ${cy}px)`]
-        : [`circle(${endRadius}px at ${cx}px ${cy}px)`, `circle(0px at ${cx}px ${cy}px)`];
-
-      root.animate(
-        { clipPath },
-        {
-          duration: toDark ? 1150 : 880,
-          easing: 'cubic-bezier(0.25, 0.9, 0.3, 1)',
-          fill: 'forwards',
-          pseudoElement: toDark ? '::view-transition-new(root)' : '::view-transition-old(root)',
-        }
-      );
     });
 
     transition.finished.finally(() => {

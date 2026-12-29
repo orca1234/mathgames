@@ -61,6 +61,11 @@ h4,
 html {
   -webkit-text-size-adjust: 100%;
   overflow-x: hidden;
+  background-color: #f4f6f9;
+}
+
+:root[data-theme="dark"] {
+  background-color: #0f172a;
 }
 
 body {
@@ -81,25 +86,52 @@ a {
   touch-action: manipulation;
 }
 
-/* 원형 테마 전환 애니메이션 (View Transitions API) */
+/* 원형 테마 전환 애니메이션 (View Transitions API — 프레임 0 깜빡임 방지) */
+@keyframes vtExpand {
+  from {
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+}
+
+@keyframes vtShrink {
+  from {
+    clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+  to {
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+}
+
+::view-transition-image-pair(root) {
+  isolation: isolate;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+  display: block;
 }
 
 :root.vt-to-dark::view-transition-old(root) {
   z-index: 1;
+  background-color: #f4f6f9;
 }
 :root.vt-to-dark::view-transition-new(root) {
   z-index: 9999;
+  animation: vtExpand 1.15s cubic-bezier(0.25, 0.9, 0.3, 1) forwards;
 }
 
 :root.vt-to-light::view-transition-old(root) {
   z-index: 9999;
+  animation: vtShrink 0.88s cubic-bezier(0.25, 0.9, 0.3, 1) forwards;
 }
 :root.vt-to-light::view-transition-new(root) {
   z-index: 1;
+  background-color: #f4f6f9;
 }
 
 /* 테마 전환 고정 바 */
