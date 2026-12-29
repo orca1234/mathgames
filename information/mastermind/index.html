@@ -1,0 +1,115 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="숫자야구(Mastermind) 1인용 4자리 추리 게임" />
+  <title>숫자야구 (Mastermind)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="mastermind.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../../index.html#info" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">MASTERMIND · SOLO</span>
+          <h1>숫자야구</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <section id="panel-play" class="panel-play">
+      <div class="setup-strip">
+        <span class="option-label">1인용 · AI 랜덤 4자리 (0~9 중복 없음)</span>
+        <div class="btn-pair">
+          <button type="button" class="nav-btn" id="btn-give-up">정답 보기</button>
+          <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+        </div>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">시도 횟수</span>
+          <strong class="hud-value mono accent-teal" id="hud-tries">0회</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">최고 기록</span>
+          <strong class="hud-value mono" id="hud-best">-</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">직전 결과</span>
+          <strong class="hud-value mono" id="hud-last">-</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">상태</span>
+          <strong class="hud-value" id="hud-state">추리 중</strong>
+        </div>
+      </div>
+
+      <main class="board-stage">
+        <div class="slots-row" id="slots-row">
+          <div class="digit-slot" id="slot-0"></div>
+          <div class="digit-slot" id="slot-1"></div>
+          <div class="digit-slot" id="slot-2"></div>
+          <div class="digit-slot" id="slot-3"></div>
+        </div>
+
+        <div class="keypad" id="keypad"></div>
+
+        <p class="status-text" id="status-text">중복 없는 4자리 숫자 입력 후 제출</p>
+
+        <div class="result-banner hidden" id="result-banner">
+          <div>
+            <strong id="result-title">정답 달성</strong>
+            <span id="result-detail">시도 횟수</span>
+          </div>
+          <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+        </div>
+
+        <div class="history-wrap">
+          <span class="history-title">시도 기록</span>
+          <div class="history-list" id="history-list"></div>
+        </div>
+      </main>
+    </section>
+
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">목표</span>
+            <p>AI가 정한 0~9 중복 없는 4자리 숫자를 최소 횟수로 추리. (1인용)</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">스트라이크 (S)</span>
+            <p>숫자와 자리 모두 일치하는 개수.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">볼 (B)</span>
+            <p>숫자는 맞지만 자리가 다른 개수.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">아웃 (OUT)</span>
+            <p>일치하는 숫자가 하나도 없는 경우 (0S 0B).</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="mastermind.js?v=1"></script>
+</body>
+
+</html>

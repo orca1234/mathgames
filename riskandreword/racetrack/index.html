@@ -1,0 +1,107 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="경주로(Racetrack) 책 원본 트랙 관성 레이싱 게임" />
+  <title>경주로 (Racetrack)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="racetrack.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../../index.html#risk" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">RACETRACK</span>
+          <h1>경주로</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <section id="panel-play" class="panel-play">
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">현재 차례</span>
+          <strong class="hud-value" id="hud-turn">플레이어 (초록)</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">내 속도 (vx, vy)</span>
+          <strong class="hud-value mono accent-green" id="hud-p-vel">(0, 0)</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">AI 속도</span>
+          <strong class="hud-value mono accent-amber" id="hud-a-vel">(0, 0)</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">진행 턴</span>
+          <strong class="hud-value mono" id="hud-turns">0</strong>
+        </div>
+      </div>
+
+      <main class="board-stage">
+        <svg id="track-svg" class="track-svg" viewBox="0 0 650 500" aria-label="경주로 트랙"></svg>
+        <p class="status-text" id="status-text">초록 점 클릭하여 시계 방향 출발</p>
+
+        <div class="result-banner hidden" id="result-banner">
+          <div>
+            <strong id="result-title">플레이어 승리</strong>
+            <span id="result-detail">결승선 통과</span>
+          </div>
+          <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+        </div>
+      </main>
+    </section>
+
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">관성 이동</span>
+            <p>직전 이동 벡터(vx, vy)에서 가로·세로 각각 -1, 0, +1 조절한 9개 격자점 중 선택.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">벽 충돌</span>
+            <p>선분이 트랙 밖으로 나가면 2턴 휴식 후 이탈 지점 근접 트랙 점에서 속도(0,0) 재출발.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">상대 위치</span>
+            <p>상대 자동차가 현재 서 있는 점에는 이동 불가 (이미 지나간 점은 가능).</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">승패</span>
+            <p>시계 방향으로 한 바퀴 완주해 START/FINISH 선을 먼저 통과하면 승리.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="racetrack.js?v=1"></script>
+</body>
+
+</html>

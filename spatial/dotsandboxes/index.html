@@ -1,0 +1,162 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="점과 상자(Dots and Boxes) 플레이어 vs AI 퍼즐 게임" />
+  <title>점과 상자</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="dots.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <!-- 상단 바 -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../../index.html#spatial" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">DOTS AND BOXES</span>
+          <h1>점과 상자</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <!-- 게임 탭 -->
+    <section id="panel-play" class="panel-play">
+      <!-- 설정 바 -->
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">순서</span>
+          <div class="seg-group" id="order-group">
+            <button type="button" class="seg-btn active" data-order="player">선공</button>
+            <button type="button" class="seg-btn" data-order="ai">후공</button>
+            <button type="button" class="seg-btn" data-order="random">랜덤</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">점 크기</span>
+          <div class="seg-group" id="size-group">
+            <button type="button" class="seg-btn" data-size="4">4x4</button>
+            <button type="button" class="seg-btn" data-size="5">5x5</button>
+            <button type="button" class="seg-btn active" data-size="6">6x6</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+      </div>
+
+      <!-- 상태 HUD -->
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">현재 차례</span>
+          <strong class="hud-value" id="hud-turn">플레이어 (B)</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">플레이어 (B)</span>
+          <strong class="hud-value mono accent-blue" id="hud-player">0</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">AI (O)</span>
+          <strong class="hud-value mono accent-red" id="hud-ai">0</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">남은 상자</span>
+          <strong class="hud-value mono" id="hud-left">25</strong>
+        </div>
+      </div>
+
+      <!-- 보드 영역 -->
+      <main class="board-stage">
+        <svg id="board-svg" class="board-svg" viewBox="0 0 420 420" aria-label="점과 상자 판"></svg>
+        <p class="status-text" id="status-text">점 사이 선 클릭 연결</p>
+      </main>
+    </section>
+
+    <!-- 규칙 보기 탭 -->
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">목표</span>
+            <p>AI(O)보다 더 많은 상자(B) 차지.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">연결</span>
+            <p>인접한 두 점 사이 가로·세로 선 1개 연결.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">보너스 턴</span>
+            <p>상자의 4번째 변을 닫으면 점수 획득 + 한 번 더 진행.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">종료</span>
+            <p>모든 상자가 채워지면 종료. 많은 쪽 승리.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="rules-card">
+        <h2>AI 난이도</h2>
+        <div class="rules-grid three">
+          <div class="rule-item">
+            <span class="rule-tag easy">쉬움</span>
+            <p>완성 가능 상자 선택 후 나머지 무작위.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag normal">보통</span>
+            <p>상대에게 3변 상자 주지 않는 안전 선 우선.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag hard">어려움</span>
+            <p>안전 선 없을 때 최소 체인 손실 선택.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 결과 모달 -->
+  <div class="modal-backdrop hidden" id="result-modal" role="dialog" aria-modal="true" aria-labelledby="result-title">
+    <div class="modal-card">
+      <span class="modal-tag" id="result-tag">게임 종료</span>
+      <h2 id="result-title">플레이어 승리</h2>
+      <div class="modal-stats">
+        <div class="stat-row">
+          <span>플레이어 (B)</span>
+          <strong class="mono accent-blue" id="result-player">0</strong>
+        </div>
+        <div class="stat-row">
+          <span>AI (O)</span>
+          <strong class="mono accent-red" id="result-ai">0</strong>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="dots.js?v=4"></script>
+</body>
+
+</html>

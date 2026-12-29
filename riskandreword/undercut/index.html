@@ -1,0 +1,132 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="짤(Undercut) 1~5 손가락 동시 공개 위험과 보상 게임" />
+  <title>짤 (Undercut)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="undercut.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../../index.html#risk" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">UNDERCUT</span>
+          <h1>짤</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <section id="panel-play" class="panel-play">
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">라운드</span>
+          <strong class="hud-value mono" id="hud-round">1</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">내 점수 (파랑)</span>
+          <strong class="hud-value mono accent-blue" id="hud-p-score">0</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">AI 점수 (빨강)</span>
+          <strong class="hud-value mono accent-rose" id="hud-a-score">0</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">점수 차 (11점 승리)</span>
+          <strong class="hud-value mono accent-orange" id="hud-diff">0</strong>
+        </div>
+      </div>
+
+      <main class="board-stage">
+        <div class="arena-row">
+          <div class="hand-slot">
+            <span class="slot-label player">나</span>
+            <div class="hand-frame player" id="p-reveal"></div>
+            <span class="gain-badge mono" id="p-gain">-</span>
+          </div>
+
+          <div class="vs-mid">
+            <span class="vs-text">VS</span>
+            <span class="event-tag hidden" id="event-tag">짤!</span>
+          </div>
+
+          <div class="hand-slot">
+            <span class="slot-label ai">AI</span>
+            <div class="hand-frame ai" id="a-reveal"></div>
+            <span class="gain-badge mono" id="a-gain">-</span>
+          </div>
+        </div>
+
+        <div class="picker-panel">
+          <span class="picker-label">손가락 숫자 선택 (1 ~ 5 동시 공개)</span>
+          <div class="picker-row" id="picker-row"></div>
+        </div>
+
+        <div class="history-strip" id="history-strip"></div>
+
+        <p class="status-text" id="status-text">1~5 중 하나 클릭하여 동시 공개</p>
+
+        <div class="result-banner hidden" id="result-banner">
+          <div>
+            <strong id="result-title">플레이어 승리</strong>
+            <span id="result-detail">11점 차 달성</span>
+          </div>
+          <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+        </div>
+      </main>
+    </section>
+
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">동시 공개</span>
+            <p>매 라운드 양쪽이 1~5 중 하나를 동시에 공개.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">일반 득점</span>
+            <p>차이가 2 이상이거나 동점이면 각자 낸 숫자만큼 득점.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">짤 (Undercut)</span>
+            <p>상대보다 정확히 1 작으면 상대 점수까지 합산 독식. (5vs4→+9, 4vs3→+7, 3vs2→+5, 2vs1→+3)</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">승패</span>
+            <p>한쪽이 11점 이상 앞서면 즉시 승리.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="undercut.js?v=1"></script>
+</body>
+
+</html>

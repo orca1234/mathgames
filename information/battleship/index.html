@@ -1,0 +1,134 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="배틀쉽(Battleship) 10x10 3발 일제 사격 정보 게임" />
+  <title>배틀쉽 (Battleship)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="battleship.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../../index.html#info" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">BATTLESHIP · SALVO</span>
+          <h1>배틀쉽</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <section id="panel-play" class="panel-play">
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <div class="btn-pair">
+          <button type="button" class="nav-btn" id="btn-shuffle">내 함대 재배치</button>
+          <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+        </div>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">턴 수</span>
+          <strong class="hud-value mono" id="hud-turn">0</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">남은 내 함선</span>
+          <strong class="hud-value mono accent-green" id="hud-p-ships">5척</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">남은 AI 함선</span>
+          <strong class="hud-value mono accent-rose" id="hud-a-ships">5척</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">선택 탄환</span>
+          <strong class="hud-value mono accent-teal" id="hud-queued">0 / 3</strong>
+        </div>
+      </div>
+
+      <main class="board-stage">
+        <div class="boards-wrap">
+          <div class="board-col">
+            <div class="board-head">
+              <span class="owner-badge ai">AI 바다 (3칸 선택 후 발사)</span>
+            </div>
+            <svg id="ai-svg" class="grid-svg" viewBox="0 0 320 320" aria-label="AI 10x10 바다"></svg>
+          </div>
+          <div class="board-col">
+            <div class="board-head">
+              <span class="owner-badge player">내 바다 (초록 함대)</span>
+            </div>
+            <svg id="player-svg" class="grid-svg" viewBox="0 0 320 320" aria-label="내 10x10 바다"></svg>
+          </div>
+        </div>
+
+        <div class="fire-bar">
+          <button type="button" class="nav-btn" id="btn-clear-queue">선택 해제</button>
+          <button type="button" class="nav-btn primary" id="btn-fire" disabled>3발 일제 발사</button>
+        </div>
+
+        <p class="status-text" id="status-text">AI 바다에서 3칸 선택 후 발사</p>
+
+        <div class="result-banner hidden" id="result-banner">
+          <div>
+            <strong id="result-title">플레이어 승리</strong>
+            <span id="result-detail">모든 함선 격침</span>
+          </div>
+          <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+        </div>
+
+        <div class="log-wrap">
+          <span class="log-title">사격 기록 (명중 개수만 공개)</span>
+          <div class="salvo-log" id="salvo-log"></div>
+        </div>
+      </main>
+    </section>
+
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">함대 배치</span>
+            <p>10×10 격자에 길이 2, 3, 3, 4, 5 함선 5척 배치 (가로 또는 세로 직선).</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">3발 일제 사격</span>
+            <p>매 턴 적 바다의 3칸을 선택해 발사. 몇 발 명중했는지만 공개(위치 비공개).</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">격침 알림</span>
+            <p>한 함선의 모든 칸이 명중하면 격침 처리 및 해당 함선 길이 공개.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">승패</span>
+            <p>상대 함선 5척을 먼저 모두 격침시키면 승리.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="battleship.js?v=1"></script>
+</body>
+
+</html>

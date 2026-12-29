@@ -1,0 +1,150 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="수연(Sequencium) 플레이어 vs AI 퍼즐 게임" />
+  <title>수연 (Sequencium)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="sequencium.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <!-- 상단 바 -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../../index.html#number" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">SEQUENCIUM</span>
+          <h1>수연</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <!-- 게임 탭 -->
+    <section id="panel-play" class="panel-play">
+      <!-- 설정 바 -->
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">순서</span>
+          <div class="seg-group" id="order-group">
+            <button type="button" class="seg-btn active" data-order="player">선공</button>
+            <button type="button" class="seg-btn" data-order="ai">후공</button>
+            <button type="button" class="seg-btn" data-order="random">랜덤</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">판 크기</span>
+          <div class="seg-group" id="size-group">
+            <button type="button" class="seg-btn active" data-size="6">6x6</button>
+            <button type="button" class="seg-btn" data-size="7">7x7</button>
+            <button type="button" class="seg-btn" data-size="8">8x8</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+      </div>
+
+      <!-- 상태 HUD -->
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">현재 차례</span>
+          <strong class="hud-value" id="hud-turn">플레이어 (빨강)</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">내 최고 숫자</span>
+          <strong class="hud-value mono accent-red" id="hud-player-max">3</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">AI 최고 숫자</span>
+          <strong class="hud-value mono accent-brown" id="hud-ai-max">3</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">남은 빈 칸</span>
+          <strong class="hud-value mono" id="hud-empty">30</strong>
+        </div>
+      </div>
+
+      <!-- 보드 영역 -->
+      <main class="board-stage">
+        <svg id="board-svg" class="board-svg" viewBox="0 0 420 420" aria-label="수연 게임 판"></svg>
+        <p class="status-text" id="status-text">빨강 숫자 선택 후 인접 빈 칸 클릭</p>
+
+        <!-- 종료 결과 배너 (보드 가리지 않음) -->
+        <div class="result-banner hidden" id="result-banner">
+          <div>
+            <strong id="result-title">플레이어 승리</strong>
+            <span id="result-detail">빨강 0 : 갈색 0</span>
+          </div>
+          <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+        </div>
+      </main>
+    </section>
+
+    <!-- 규칙 보기 탭 -->
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">목표</span>
+            <p>종료 시 AI(갈색)보다 더 높은 숫자 완성.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">이동</span>
+            <p>내 숫자 선택 → 8방위 인접 빈 칸에 +1 작성.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">확장</span>
+            <p>아무 내 숫자에서나 가지 뻗기 가능. 대각선 선 교차 허용.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">종료</span>
+            <p>한쪽이 막혀도 상대는 계속 진행. 양쪽 모두 막히면 종료.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="rules-card">
+        <h2>AI 난이도</h2>
+        <div class="rules-grid three">
+          <div class="rule-item">
+            <span class="rule-tag easy">쉬움</span>
+            <p>가능한 수 중 무작위 선택.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag normal">보통</span>
+            <p>높은 수 성장 + 빈 공간 자유도 우선.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag hard">어려움</span>
+            <p>성장 + 상대 최고 숫자 차단 우선.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="sequencium.js?v=3"></script>
+</body>
+
+</html>

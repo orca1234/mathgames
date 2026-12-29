@@ -1,0 +1,122 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="심(Sim) 6개 점 삼각형 회피 공간 게임 (수동 SIM 선언)" />
+  <title>심 (Sim)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="sim.css" />
+</head>
+
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <a href="../../index.html#combination" class="nav-btn" aria-label="목록 이동">목록</a>
+        <div>
+          <span class="sub-tag">SIM · COMBINATION GAME</span>
+          <h1>심</h1>
+        </div>
+      </div>
+
+      <div class="tab-group" role="tablist" aria-label="화면 탭">
+        <button type="button" class="tab-btn active" id="tab-play" role="tab" aria-selected="true">게임</button>
+        <button type="button" class="tab-btn" id="tab-rules" role="tab" aria-selected="false">규칙 보기</button>
+      </div>
+    </header>
+
+    <section id="panel-play" class="panel-play">
+      <div class="setup-strip">
+        <div class="option-group">
+          <span class="option-label">순서</span>
+          <div class="seg-group" id="order-group">
+            <button type="button" class="seg-btn active" data-order="player">선공</button>
+            <button type="button" class="seg-btn" data-order="ai">후공</button>
+            <button type="button" class="seg-btn" data-order="random">랜덤</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">AI</span>
+          <div class="seg-group" id="diff-group">
+            <button type="button" class="seg-btn" data-diff="easy">쉬움</button>
+            <button type="button" class="seg-btn active" data-diff="normal">보통</button>
+            <button type="button" class="seg-btn" data-diff="hard">어려움</button>
+          </div>
+        </div>
+
+        <button type="button" class="nav-btn primary" id="btn-new-game">새 게임</button>
+      </div>
+
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">현재 차례</span>
+          <strong class="hud-value" id="hud-turn">플레이어 (파랑)</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">내 선 (실선)</span>
+          <strong class="hud-value mono accent-blue" id="hud-p-lines">0</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">AI 선 (점선)</span>
+          <strong class="hud-value mono accent-red" id="hud-a-lines">0</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">남은 간선</span>
+          <strong class="hud-value mono" id="hud-left">15</strong>
+        </div>
+      </div>
+
+      <main class="board-stage">
+        <svg id="sim-svg" class="sim-svg" viewBox="0 0 400 360" aria-label="심 6개 점 육각형 보드"></svg>
+
+        <div class="sim-action-bar">
+          <button type="button" class="sim-btn" id="btn-sim">SIM! (삼각형 지목)</button>
+          <button type="button" class="nav-btn hidden" id="btn-sim-cancel">지목 취소</button>
+        </div>
+
+        <p class="status-text" id="status-text">두 점 클릭하여 파란 실선 연결 (삼각형 자동 판정 없음)</p>
+
+        <div class="result-banner hidden" id="result-banner">
+          <div>
+            <strong id="result-title">플레이어 승리</strong>
+            <span id="result-detail">S-I-M 삼각형 지목 성공</span>
+          </div>
+          <button type="button" class="nav-btn primary" id="btn-result-retry">다시 하기</button>
+        </div>
+      </main>
+    </section>
+
+    <section id="panel-rules" class="panel-rules hidden" role="tabpanel" aria-labelledby="tab-rules">
+      <div class="rules-card">
+        <h2>게임 규칙</h2>
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-tag">연결</span>
+            <p>육각형 6개 점 중 미연결 두 점을 번갈아 연결. (나: 파랑 실선, AI: 빨강 점선, 교차 허용)</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">수동 SIM 선언</span>
+            <p>단색 삼각형이 생겨도 자동으로 끝나지 않음. SIM! 버튼 클릭 후 점 3개(S-I-M) 지목.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">역전 가로채기</span>
+            <p>내가 삼각형을 만들었더라도 상대가 놓치고 지나가면 내가 SIM!으로 먼저 지목해 승리 가능.</p>
+          </div>
+          <div class="rule-item">
+            <span class="rule-tag">오인 패널티</span>
+            <p>SIM! 선언 후 지목한 3점이 단색 삼각형이 아니면 즉시 패배.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="sim.js?v=1"></script>
+</body>
+
+</html>
