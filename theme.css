@@ -1,0 +1,461 @@
+/*
+ * 공통 테마 (라이트 / 다크 / 시스템), 웹폰트(Gmarket Sans + Pretendard), 모바일 반응형 최적화
+ */
+
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
+
+@font-face {
+  font-family: 'GmarketSans';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2001@1.1/GmarketSansMedium.woff') format('woff');
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'GmarketSans';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2001@1.1/GmarketSansBold.woff') format('woff');
+  font-weight: 700;
+  font-display: swap;
+}
+
+body,
+button,
+input,
+select,
+textarea {
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+}
+
+h1,
+h2,
+h3,
+h4,
+.hub-tag,
+.sub-tag,
+.category-tag,
+.rule-tag,
+.board-title,
+.result-banner strong,
+.sim-btn {
+  font-family: 'GmarketSans', 'Pretendard', sans-serif !important;
+  letter-spacing: -0.02em;
+}
+
+h1,
+.sim-btn {
+  font-weight: 700 !important;
+}
+
+h2,
+h3,
+h4,
+.hub-tag,
+.sub-tag,
+.category-tag,
+.rule-tag,
+.board-title,
+.result-banner strong {
+  font-weight: 500 !important;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  overflow-x: hidden;
+  padding-bottom: 4.5rem !important;
+}
+
+svg,
+canvas,
+img {
+  max-width: 100%;
+  height: auto;
+  touch-action: manipulation;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+/* 원형 테마 전환 애니메이션 (View Transitions API) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root.vt-to-dark::view-transition-old(root) {
+  z-index: 1;
+}
+:root.vt-to-dark::view-transition-new(root) {
+  z-index: 9999;
+}
+
+:root.vt-to-light::view-transition-old(root) {
+  z-index: 9999;
+}
+:root.vt-to-light::view-transition-new(root) {
+  z-index: 1;
+}
+
+/* 테마 전환 고정 바 */
+.theme-switcher {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(8px);
+}
+
+.theme-sw-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.32rem 0.68rem;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.theme-sw-btn:hover {
+  color: #0f172a;
+}
+
+.theme-sw-btn.active {
+  background: #111827;
+  color: #ffffff;
+}
+
+/* 다크 모드 팔레트 */
+:root[data-theme="dark"] {
+  --bg-page: #0f172a;
+  --bg-card: #1e293b;
+  --border-color: #334155;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --shadow-hover: 0 14px 28px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] body {
+  background-color: #0f172a !important;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px) !important;
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .board-stage,
+:root[data-theme="dark"] .setup-strip,
+:root[data-theme="dark"] .hud-card,
+:root[data-theme="dark"] .rules-card,
+:root[data-theme="dark"] .nav-btn,
+:root[data-theme="dark"] .back-btn,
+:root[data-theme="dark"] .tab-group,
+:root[data-theme="dark"] .empty-slot {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+  color: #f1f5f9 !important;
+}
+
+/* 다크 모드 카테고리/게임 선택 카드 — 더 연한 톤으로 가독성 강화 */
+:root[data-theme="dark"] .category-card,
+:root[data-theme="dark"] .game-card {
+  background-color: #2c3e57 !important;
+  border-color: #4b607e !important;
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .category-card:hover,
+:root[data-theme="dark"] .game-card:hover {
+  background-color: #364b68 !important;
+  border-color: #64748b !important;
+}
+
+:root[data-theme="dark"] .category-card h2,
+:root[data-theme="dark"] .game-card h2 {
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .category-card p {
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .category-count {
+  background-color: #1e293b !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .card-bottom {
+  border-top-color: rgba(203, 213, 225, 0.22) !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .category-tag.spatial,
+:root[data-theme="dark"] .action.spatial,
+:root[data-theme="dark"] .action.green,
+:root[data-theme="dark"] .badge.green { color: #86efac !important; }
+:root[data-theme="dark"] .category-tag.number,
+:root[data-theme="dark"] .action.number,
+:root[data-theme="dark"] .action.purple,
+:root[data-theme="dark"] .badge.purple { color: #d8b4fe !important; }
+:root[data-theme="dark"] .category-tag.combination,
+:root[data-theme="dark"] .action.combination,
+:root[data-theme="dark"] .action.blue,
+:root[data-theme="dark"] .badge.blue { color: #7dd3fc !important; }
+:root[data-theme="dark"] .category-tag.risk,
+:root[data-theme="dark"] .action.risk,
+:root[data-theme="dark"] .action.orange,
+:root[data-theme="dark"] .badge.orange { color: #fdba74 !important; }
+:root[data-theme="dark"] .category-tag.info,
+:root[data-theme="dark"] .action.info { color: #5eead4 !important; }
+:root[data-theme="dark"] .action.red,
+:root[data-theme="dark"] .badge.red { color: #fca5a5 !important; }
+:root[data-theme="dark"] .action.yellow,
+:root[data-theme="dark"] .badge.yellow { color: #fde047 !important; }
+:root[data-theme="dark"] .action.indigo,
+:root[data-theme="dark"] .badge.indigo { color: #a5b4fc !important; }
+
+:root[data-theme="dark"] .nav-btn:hover,
+:root[data-theme="dark"] .back-btn:hover {
+  background-color: #334155 !important;
+  border-color: #475569 !important;
+}
+
+:root[data-theme="dark"] .nav-btn.primary,
+:root[data-theme="dark"] .tab-btn.active {
+  background-color: #e2e8f0 !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+:root[data-theme="dark"] .tab-btn {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .seg-btn,
+:root[data-theme="dark"] .mode-btn,
+:root[data-theme="dark"] .mode-btn-wrap,
+:root[data-theme="dark"] .rule-item,
+:root[data-theme="dark"] .board-card,
+:root[data-theme="dark"] .split-panel,
+:root[data-theme="dark"] .claim-panel,
+:root[data-theme="dark"] .picker-panel,
+:root[data-theme="dark"] .dir-picker,
+:root[data-theme="dark"] .query-log,
+:root[data-theme="dark"] .salvo-log,
+:root[data-theme="dark"] .history-row,
+:root[data-theme="dark"] .log-row,
+:root[data-theme="dark"] .salvo-row,
+:root[data-theme="dark"] .key-btn,
+:root[data-theme="dark"] .split-btn,
+:root[data-theme="dark"] .digit-slot,
+:root[data-theme="dark"] .hand-btn,
+:root[data-theme="dark"] .pick-btn,
+:root[data-theme="dark"] .cell-btn,
+:root[data-theme="dark"] .n-input,
+:root[data-theme="dark"] .category-count,
+:root[data-theme="dark"] .last-move-badge {
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .seg-btn.active,
+:root[data-theme="dark"] .mode-btn.active {
+  background-color: rgba(56, 189, 248, 0.22) !important;
+  border-color: #38bdf8 !important;
+  color: #e0f2fe !important;
+}
+
+:root[data-theme="dark"] .key-btn.action-key {
+  background-color: #0ea5e9 !important;
+  border-color: #0ea5e9 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .track-svg,
+:root[data-theme="dark"] .board-svg,
+:root[data-theme="dark"] .grid-svg,
+:root[data-theme="dark"] .sim-svg,
+:root[data-theme="dark"] .pyramid-svg {
+  background-color: #ffffff;
+  border-radius: 12px;
+  padding: 4px;
+}
+
+:root[data-theme="dark"] .card-bottom {
+  border-top-color: #334155 !important;
+}
+
+:root[data-theme="dark"] .result-banner {
+  background-color: #0f172a !important;
+  border-color: #38bdf8 !important;
+}
+
+:root[data-theme="dark"] .result-banner strong {
+  color: #e0f2fe !important;
+}
+
+:root[data-theme="dark"] .result-banner span {
+  color: #7dd3fc !important;
+}
+
+:root[data-theme="dark"] .status-text,
+:root[data-theme="dark"] .rule-item p,
+:root[data-theme="dark"] .hub-header p,
+:root[data-theme="dark"] .category-card p {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .theme-switcher {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: #334155;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="dark"] .theme-sw-btn {
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .theme-sw-btn:hover {
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .theme-sw-btn.active {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+/* 스마트폰 모바일 최적화 (≤600px) */
+@media (max-width: 600px) {
+  body {
+    padding: 0.65rem 0.55rem 4.8rem !important;
+  }
+
+  .app-shell,
+  .hub-shell {
+    gap: 0.65rem !important;
+    width: 100% !important;
+  }
+
+  .hub-header {
+    padding-top: 0.75rem !important;
+  }
+
+  .hub-header h1 {
+    font-size: 1.55rem !important;
+  }
+
+  .top-bar h1 {
+    font-size: 1.25rem !important;
+  }
+
+  .category-grid,
+  .games-grid {
+    grid-template-columns: 1fr !important;
+    gap: 0.75rem !important;
+  }
+
+  .category-card,
+  .game-card {
+    padding: 1rem 1.1rem !important;
+  }
+
+  .setup-strip {
+    padding: 0.5rem 0.6rem !important;
+    gap: 0.45rem !important;
+  }
+
+  .seg-btn,
+  .mode-btn,
+  .nav-btn,
+  .tab-btn {
+    padding: 0.34rem 0.58rem !important;
+    font-size: 0.76rem !important;
+  }
+
+  .hud-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.4rem !important;
+  }
+
+  .hud-card {
+    padding: 0.48rem 0.65rem !important;
+  }
+
+  .hud-label {
+    font-size: 0.66rem !important;
+  }
+
+  .hud-value {
+    font-size: 0.88rem !important;
+  }
+
+  .board-stage {
+    padding: 0.85rem 0.65rem !important;
+    gap: 0.65rem !important;
+  }
+
+  .boards-wrap {
+    grid-template-columns: 1fr !important;
+    gap: 0.75rem !important;
+  }
+
+  .rules-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .board-svg,
+  .grid-svg,
+  .track-svg,
+  .sim-svg,
+  .pyramid-svg {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .hand-btn {
+    width: 118px !important;
+    height: 128px !important;
+  }
+
+  .hand-svg {
+    width: 78px !important;
+    height: 78px !important;
+  }
+
+  .keypad {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    width: 100% !important;
+  }
+
+  .digit-slot {
+    width: 50px !important;
+    height: 54px !important;
+    font-size: 1.35rem !important;
+  }
+
+  .theme-switcher {
+    right: 50%;
+    transform: translateX(50%);
+    bottom: 0.65rem;
+  }
+}
