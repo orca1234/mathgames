@@ -50,9 +50,9 @@ const CATEGORIES = {
     title: '위험과 보상 게임',
     sub: '3종 플레이 가능',
     games: [
-      { id: 'undercut', title: '짤', badge: 'orange', href: 'risk/undercut/index.html' },
-      { id: 'paperboxing', title: '종이권투', badge: 'orange', href: 'risk/paperboxing/index.html' },
-      { id: 'racetrack', title: '경주로', badge: 'orange', href: 'risk/racetrack/index.html' },
+      { id: 'undercut', title: '짤', badge: 'orange', href: 'riskandreword/undercut/index.html' },
+      { id: 'paperboxing', title: '종이권투', badge: 'orange', href: 'riskandreword/paperboxing/index.html' },
+      { id: 'racetrack', title: '경주로', badge: 'orange', href: 'riskandreword/racetrack/index.html' },
     ],
   },
   info: {
@@ -60,9 +60,9 @@ const CATEGORIES = {
     title: '정보 게임',
     sub: '3종 플레이 가능',
     games: [
-      { id: 'mastermind', title: '숫자야구', badge: 'green', href: 'info/mastermind/index.html' },
-      { id: 'lap', title: 'LAP', badge: 'green', href: 'info/lap/index.html' },
-      { id: 'battleship', title: '배틀쉽', badge: 'green', href: 'info/battleship/index.html' },
+      { id: 'mastermind', title: '숫자야구', badge: 'green', href: 'information/mastermind/index.html' },
+      { id: 'lap', title: 'LAP', badge: 'green', href: 'information/lap/index.html' },
+      { id: 'battleship', title: '배틀쉽', badge: 'green', href: 'information/battleship/index.html' },
     ],
   },
 };

@@ -9,8 +9,8 @@
 - `spatial/` (공간 게임 6종): `dandelion`, `dotsandboxes`, `grapes`, `tictactoe`, `neutron`, `orderchaos`
 - `number/` (숫자 게임 4종): `sequencium`, `prophecies`, `blackhole`, `chopsticks`
 - `combination/` (조합 게임 8종): `teeko`, `neighbors`, `corners`, `amazons`, `turningpoints`, `domineering`, `catsdogs`, `sim`
-- `risk/` (위험과 보상 게임 3종): `undercut`, `paperboxing`, `racetrack`
-- `info/` (정보 게임 3종): `mastermind`, `lap`, `battleship`
+- `riskandreword/` (위험과 보상 게임 3종): `undercut`, `paperboxing`, `racetrack`
+- `information/` (정보 게임 3종): `mastermind`, `lap`, `battleship`
 
 ## 실행 방법
 로컬 웹 서버로 `mathgames/` 폴더를 열어 실행.
