@@ -8,6 +8,15 @@ import {
   getWinner,
   stateKey,
 } from './ai.js?v=2';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
 
 const HAND_LABELS = ['왼손', '오른손'];
 
@@ -51,6 +60,17 @@ let aiTimer = null;
 let recentCounts = new Map();
 let lastFlash = null;
 let lastMoveText = '시작 상태 1 / 1';
+
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
+function isMpHost() { return Boolean(mpRoom && mpUser && mpRoom.p1Id === mpUser.uid); }
 
 function handPalette(side, count) {
   if (count === 0) {
@@ -236,6 +256,34 @@ function render() {
 }
 
 function executeMove(side, move) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn() || side !== 'player') return;
+    const prevState = {
+      player: [state.player[0], state.player[1]],
+      ai: [state.ai[0], state.ai[1]],
+    };
+    const nextState = applyMove(state, 'player', move);
+    const nextText = describeMove('player', prevState, move, nextState);
+    const nextMoves = moveCount + 1;
+    const host = isMpHost();
+    const p1Hands = host ? nextState.player : nextState.ai;
+    const p2Hands = host ? nextState.ai : nextState.player;
+    const oppId = host ? mpRoom.p2Id : mpRoom.p1Id;
+    const winner = getWinner(nextState);
+    const stateJson = JSON.stringify({
+      p1Hands,
+      p2Hands,
+      moveCount: nextMoves,
+      lastMoveText: nextText,
+    });
+    selectedPlayerIdx = null;
+    if (winner) {
+      updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId: mpUser.uid });
+    } else {
+      updateRoom(urlRoomId, { stateJson, turnId: oppId });
+    }
+    return;
+  }
   const prevState = {
     player: [state.player[0], state.player[1]],
     ai: [state.ai[0], state.ai[1]],
@@ -280,6 +328,16 @@ function scheduleAiTurn() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, {
+      phase: 'setup',
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   if (aiTimer) {
     clearTimeout(aiTimer);
     aiTimer = null;
@@ -370,4 +428,78 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.orderGroup.closest('.option-group').classList.add('hidden');
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '젓가락 (Chopsticks)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({
+          p1Hands: [1, 1],
+          p2Hands: [1, 1],
+          moveCount: 0,
+          lastMoveText: '시작 상태 1 / 1',
+        }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      const p1 = Array.isArray(st.p1Hands) ? st.p1Hands : [1, 1];
+      const p2 = Array.isArray(st.p2Hands) ? st.p2Hands : [1, 1];
+      const host = room.p1Id === user.uid;
+      state = {
+        player: host ? [...p1] : [...p2],
+        ai: host ? [...p2] : [...p1],
+      };
+      moveCount = Number(st.moveCount) || 0;
+      lastMoveText = st.lastMoveText || '시작 상태 1 / 1';
+      gameOver = room.status === 'finished';
+      const myTurn = isMyMpTurn();
+      turn = myTurn ? 'player' : 'ai';
+
+      render();
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.resultTitle.textContent = won ? '승리' : '패배';
+        dom.resultDetail.textContent = won ? '상대 양손 아웃' : '내 양손 아웃';
+        dom.statusText.textContent = won ? '승리 완료' : '패배 종료';
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${moveCount}`) {
+          mpRecordedKey = `${urlRoomId}_${moveCount}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        const oppName = host ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        dom.hudTurn.textContent = myTurn ? '내 차례 (파랑)' : `${oppName} 차례 (빨강)`;
+        if (!myTurn) dom.statusText.textContent = `${oppName} 선택 대기 중...`;
+      }
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

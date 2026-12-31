@@ -21,19 +21,27 @@ import {
   subscribeIncomingInvites,
   subscribeSiteSettings,
   watchAuth,
-} from './firebase-auth.js?v=3';
+} from './firebase-auth.js?v=4';
+
+function getTttWinK(n) {
+  if (n <= 3) return 3;
+  if (n === 4) return 4;
+  return 5;
+}
 
 // 현재 실시간 멀티플레이 지원 게임 목록 (공간 게임 6종 + 궁극 틱택토)
 const MULTI_GAMES = [
   {
     key: 'tictactoe',
-    title: '틱택토 (3x3)',
+    title: '틱택토 (N x N)',
     href: 'spatial/tictactoe/index.html',
-    initState: () => ({
+    sizes: [3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ val: n, label: `${n}×${n}` })),
+    defaultSize: 3,
+    initState: (size = 3) => ({
       mode: 'nxn',
-      gridN: 3,
-      winK: 3,
-      board: ['', '', '', '', '', '', '', '', ''],
+      gridN: size,
+      winK: getTttWinK(size),
+      board: Array(size * size).fill(''),
       moveCount: 0,
       winLine: null,
     }),
@@ -58,11 +66,17 @@ const MULTI_GAMES = [
     key: 'dotsandboxes',
     title: '점과 상자',
     href: 'spatial/dotsandboxes/index.html',
-    initState: () => ({
-      dotCount: 6,
-      hLines: [],
-      vLines: [],
-      boxes: [],
+    sizes: [
+      { val: 4, label: '4×4 점' },
+      { val: 5, label: '5×5 점' },
+      { val: 6, label: '6×6 점' },
+    ],
+    defaultSize: 6,
+    initState: (dotCount = 6) => ({
+      dotCount,
+      edges: [],
+      boxes: Array.from({ length: dotCount - 1 }, () => Array(dotCount - 1).fill(null)),
+      lastEdgeKey: null,
     }),
   },
   {
@@ -109,6 +123,52 @@ const MULTI_GAMES = [
     initState: () => ({
       board: Array.from({ length: 6 }, () => Array(6).fill(null)),
       winLine: null,
+    }),
+  },
+  // 숫자 게임 4종
+  {
+    key: 'sequencium',
+    title: '수연 (Sequencium)',
+    href: 'number/sequencium/index.html',
+    sizes: [
+      { val: 6, label: '6×6' },
+      { val: 7, label: '7×7 (중앙 막힘)' },
+      { val: 8, label: '8×8' },
+    ],
+    defaultSize: 6,
+    initState: (gridSize = 6) => ({
+      gridSize,
+      board: null,
+      links: [],
+    }),
+  },
+  {
+    key: 'prophecies',
+    title: '예언 (Prophecies)',
+    href: 'number/prophecies/index.html',
+    initState: () => ({
+      board: Array.from({ length: 4 }, () => Array(5).fill(null)),
+    }),
+  },
+  {
+    key: 'blackhole',
+    title: '블랙홀 (Black Hole)',
+    href: 'number/blackhole/index.html',
+    initState: () => ({
+      nodes: null,
+      p1Next: 1,
+      p2Next: 1,
+    }),
+  },
+  {
+    key: 'chopsticks',
+    title: '젓가락 (Chopsticks)',
+    href: 'number/chopsticks/index.html',
+    initState: () => ({
+      p1Hands: [1, 1],
+      p2Hands: [1, 1],
+      moveCount: 0,
+      lastMoveText: '시작 상태 1 / 1',
     }),
   },
 ];
@@ -573,27 +633,33 @@ async function openFriendsModal() {
           <span>${prof?.nickname || '친구'} <span class="${prof?.online ? 'mp-online' : 'mp-friend-sub'}">${prof?.online ? '● 온라인' : '○ 오프라인'}</span></span>
           <span class="mp-friend-sub">${prof?.friendCode || ''} · ${prof?.wins || 0}승 ${prof?.losses || 0}패</span>
         </div>
-        <div class="mp-row-inline">
+        <div class="mp-row-inline" style="flex-wrap:wrap;">
           <select class="mp-select mp-game-sel" aria-label="초대 게임 선택">${options}</select>
-          <select class="mp-select mp-order-sel" aria-label="순서 선택">
-            <option value="random">랜덤</option>
-            <option value="first">선공</option>
-            <option value="second">후공</option>
-          </select>
           <button type="button" class="mp-btn-sm primary">초대</button>
         </div>
       `;
+      const gameSel = item.querySelector('.mp-game-sel');
       const invBtn = item.querySelector('button');
+
       invBtn.addEventListener('click', async () => {
-        const gameKey = item.querySelector('.mp-game-sel').value;
-        const orderMode = item.querySelector('.mp-order-sel').value;
+        const gameKey = gameSel.value;
         const g = MULTI_GAMES.find((x) => x.key === gameKey);
         if (!g) return;
+        const initSize = g.defaultSize ?? null;
         invBtn.disabled = true;
         msgEl.className = 'mp-msg';
         msgEl.textContent = '초대 방 생성 중...';
         try {
-          const { roomId } = await createRoomAndInvite(myProfile, otherUid, g.key, g.title, g.href, g.initState(), orderMode);
+          const { roomId } = await createRoomAndInvite(
+            myProfile,
+            otherUid,
+            g.key,
+            g.title,
+            g.href,
+            g.initState(initSize),
+            'random',
+            initSize
+          );
           window.location.href = `${g.href}?room=${roomId}`;
         } catch (err) {
           msgEl.className = 'mp-msg';
@@ -632,6 +698,114 @@ function showInviteToast(invite) {
   });
   document.body.appendChild(toast);
 }
+
+async function openGameInviteModal(gameId) {
+  if (!currentUser || !myProfile) {
+    openAuthModal();
+    return;
+  }
+
+  let selectedKey = gameId;
+  const isTtt = gameId === 'tictactoe';
+  const baseGame = MULTI_GAMES.find((x) => x.key === selectedKey);
+  if (!baseGame) return;
+
+  const modal = showOverlay(`
+    <div class="mp-modal-head">
+      <h3>친구와 함께하기</h3>
+      <button type="button" class="mp-close-btn">닫기</button>
+    </div>
+    <div class="mp-section">
+      <div class="mp-section-title" id="mp-gi-title">${baseGame.title}</div>
+      ${
+        isTtt
+          ? `
+        <div class="mp-tabs">
+          <button type="button" class="mp-tab active" data-key="tictactoe">일반 N×N</button>
+          <button type="button" class="mp-tab" data-key="ultimate_tictactoe">궁극 틱택토</button>
+        </div>
+      `
+          : ''
+      }
+    </div>
+    <div class="mp-section">
+      <div class="mp-section-title">초대할 친구 선택</div>
+      <div class="mp-friend-list" id="mp-gi-list"></div>
+    </div>
+    <div class="mp-msg" id="mp-gi-msg"></div>
+  `);
+
+  modal.querySelector('.mp-close-btn').addEventListener('click', closeOverlay);
+  const titleEl = modal.querySelector('#mp-gi-title');
+  const listEl = modal.querySelector('#mp-gi-list');
+  const msgEl = modal.querySelector('#mp-gi-msg');
+
+  if (isTtt) {
+    modal.querySelectorAll('.mp-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        selectedKey = tab.dataset.key;
+        modal.querySelectorAll('.mp-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        const g = MULTI_GAMES.find((x) => x.key === selectedKey);
+        if (g) titleEl.textContent = g.title;
+      });
+    });
+  }
+
+  const accepted = friendships.filter((f) => f.status === 'accepted');
+  if (accepted.length === 0) {
+    listEl.innerHTML = `
+      <div class="mp-friend-sub">등록된 친구 없음</div>
+      <button type="button" class="mp-submit-btn" id="mp-gi-add">친구 추가 열기</button>
+    `;
+    modal.querySelector('#mp-gi-add').addEventListener('click', () => {
+      openFriendsModal();
+    });
+    return;
+  }
+
+  for (const f of accepted) {
+    const otherUid = f.requesterId === currentUser.uid ? f.addresseeId : f.requesterId;
+    const prof = await getUserProfile(otherUid, true);
+    const item = document.createElement('div');
+    item.className = 'mp-friend-item';
+    item.innerHTML = `
+      <div class="mp-friend-info">
+        <span>${prof?.nickname || '친구'} <span class="${prof?.online ? 'mp-online' : 'mp-friend-sub'}">${prof?.online ? '● 온라인' : '○ 오프라인'}</span></span>
+        <span class="mp-friend-sub">${prof?.friendCode || ''} · ${prof?.wins || 0}승 ${prof?.losses || 0}패</span>
+      </div>
+      <button type="button" class="mp-btn-sm primary">초대</button>
+    `;
+    const invBtn = item.querySelector('button');
+    invBtn.addEventListener('click', async () => {
+      const g = MULTI_GAMES.find((x) => x.key === selectedKey);
+      if (!g) return;
+      const initSize = g.defaultSize ?? null;
+      invBtn.disabled = true;
+      msgEl.className = 'mp-msg';
+      msgEl.textContent = '초대 방 생성 중...';
+      try {
+        const { roomId } = await createRoomAndInvite(
+          myProfile,
+          otherUid,
+          g.key,
+          g.title,
+          g.href,
+          g.initState(initSize),
+          'random',
+          initSize
+        );
+        window.location.href = `${g.href}?room=${roomId}`;
+      } catch (err) {
+        msgEl.className = 'mp-msg';
+        msgEl.textContent = err?.message || '초대 실패';
+        invBtn.disabled = false;
+      }
+    });
+    listEl.appendChild(item);
+  }
+}
+
+window.openGameInviteModal = openGameInviteModal;
 
 // 전체 방문자 공지/점검 설정 실시간 구독
 subscribeSiteSettings((settings) => {

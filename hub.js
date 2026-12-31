@@ -4,6 +4,18 @@
  */
 
 const RAINBOW_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple'];
+const MULTI_GAME_IDS = new Set([
+  'dandelion',
+  'dotsandboxes',
+  'grapes',
+  'tictactoe',
+  'neutron',
+  'orderchaos',
+  'sequencium',
+  'prophecies',
+  'blackhole',
+  'chopsticks',
+]);
 
 const CATEGORIES = {
   spatial: {
@@ -110,8 +122,9 @@ function showCategory(catKey, updateHash = true) {
   } else {
     cat.games.forEach((g, idx) => {
       const color = RAINBOW_COLORS[idx % RAINBOW_COLORS.length];
-      const card = document.createElement('a');
-      card.href = g.href;
+      const isMulti = MULTI_GAME_IDS.has(g.id);
+      const card = document.createElement(isMulti ? 'div' : 'a');
+      if (!isMulti) card.href = g.href;
       card.className = `game-card ${color}`;
       card.id = `card-${g.id}`;
 
@@ -132,9 +145,33 @@ function showCategory(catKey, updateHash = true) {
       action.innerHTML = '플레이 &rarr;';
       bottom.appendChild(action);
 
-      card.appendChild(top);
-      card.appendChild(title);
-      card.appendChild(bottom);
+      if (isMulti) {
+        const soloLink = document.createElement('a');
+        soloLink.href = g.href;
+        soloLink.className = 'card-solo-link';
+        soloLink.appendChild(top);
+        soloLink.appendChild(title);
+        soloLink.appendChild(bottom);
+
+        const multiBtn = document.createElement('button');
+        multiBtn.type = 'button';
+        multiBtn.className = 'card-multi-btn';
+        multiBtn.textContent = '친구와 함께하기';
+        multiBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof window.openGameInviteModal === 'function') {
+            window.openGameInviteModal(g.id);
+          }
+        });
+
+        card.appendChild(soloLink);
+        card.appendChild(multiBtn);
+      } else {
+        card.appendChild(top);
+        card.appendChild(title);
+        card.appendChild(bottom);
+      }
       gamesGrid.appendChild(card);
     });
   }

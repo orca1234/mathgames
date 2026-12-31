@@ -11,6 +11,15 @@ import {
   getEmptyCells,
   getValidNumbers,
 } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PAD_X = 24;
@@ -60,6 +69,44 @@ let rowBadges = new Array(ROWS).fill(null); // { count, matched }
 let colBadges = new Array(COLS).fill(null);
 let matchedCells = new Set(); // "r,c" -> 적중 동그라미 누적 표시
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+let mpScoredRoomKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
+
+function calcPropheciesScores(b) {
+  let p = 0;
+  let a = 0;
+  for (let r = 0; r < ROWS; r++) {
+    let cnt = 0;
+    for (let c = 0; c < COLS; c++) if (b[r][c]?.kind === 'num') cnt++;
+    for (let c = 0; c < COLS; c++) {
+      if (b[r][c]?.kind === 'num' && b[r][c].value === cnt) {
+        if (b[r][c].owner === 'player') p += cnt;
+        else a += cnt;
+      }
+    }
+  }
+  for (let c = 0; c < COLS; c++) {
+    let cnt = 0;
+    for (let r = 0; r < ROWS; r++) if (b[r][c]?.kind === 'num') cnt++;
+    for (let r = 0; r < ROWS; r++) {
+      if (b[r][c]?.kind === 'num' && b[r][c].value === cnt) {
+        if (b[r][c].owner === 'player') p += cnt;
+        else a += cnt;
+      }
+    }
+  }
+  return { p, a };
+}
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -80,6 +127,18 @@ function clearTimers() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    clearTimers();
+    mpScoredRoomKey = null;
+    mpRecordedKey = null;
+    updateRoom(urlRoomId, {
+      phase: 'setup',
+      winnerId: null,
+      status: 'playing',
+    });
+    return;
+  }
   clearTimers();
   board = Array.from({ length: ROWS }, () => new Array(COLS).fill(null));
   currentTurn = turnOrderPref === 'random' ? (Math.random() < 0.5 ? 'player' : 'ai') : turnOrderPref;
@@ -123,6 +182,33 @@ function updateHud() {
 }
 
 function applyMove(r, c, tool, owner) {
+  if (isMp()) {
+    if (gameOver || scoringPhase || !isMyMpTurn() || owner !== myMpSide()) return;
+    if (board[r][c] !== null) return;
+    const nextBoard = board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+    if (tool.kind === 'num') {
+      const valid = getValidNumbers(nextBoard, r, c);
+      if (!valid.includes(tool.value)) {
+        statusText.textContent = '같은 행·열 중복 숫자 불가';
+        return;
+      }
+      nextBoard[r][c] = { kind: 'num', value: tool.value, owner };
+    } else {
+      nextBoard[r][c] = { kind: 'x', owner, auto: false };
+    }
+    applyAutoXs(nextBoard);
+    const emptyLeft = getEmptyCells(nextBoard).length;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const stateJson = JSON.stringify({ board: nextBoard.flat() });
+    if (emptyLeft === 0) {
+      const { p, a } = calcPropheciesScores(nextBoard);
+      const winnerId = p === a ? 'DRAW' : p > a ? mpRoom.p1Id : mpRoom.p2Id;
+      updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId });
+    } else {
+      updateRoom(urlRoomId, { stateJson, turnId: oppId });
+    }
+    return;
+  }
   if (gameOver || scoringPhase || owner !== currentTurn) return;
   if (board[r][c] !== null) return;
 
@@ -190,12 +276,17 @@ function beginLineByLineScoring() {
       scoringPhase = false;
       gameOver = true;
       activeLine = null;
-      const winText =
-        playerScore > aiScore ? '플레이어 승리' : playerScore < aiScore ? 'AI 승리' : '무승부';
+      const winText = isMp()
+        ? (mpRoom?.winnerId === 'DRAW' ? '무승부' : mpRoom?.winnerId === mpUser?.uid ? '승리' : '패배')
+        : (playerScore > aiScore ? '플레이어 승리' : playerScore < aiScore ? 'AI 승리' : '무승부');
       statusText.textContent = `집계 완료 / ${winText}`;
       resultTitle.textContent = winText;
       resultDetail.textContent = `빨강 ${playerScore}점 : 노랑 ${aiScore}점`;
       resultBanner.classList.remove('hidden');
+      if (isMp() && mpRoom && mpUser && mpRecordedKey !== `${urlRoomId}_${mpRoom.updatedAt?.seconds || 1}`) {
+        mpRecordedKey = `${urlRoomId}_${mpRoom.updatedAt?.seconds || 1}`;
+        recordMatchResult(mpUser.uid, mpRoom.winnerId === 'DRAW' ? 'draw' : mpRoom.winnerId === mpUser.uid ? 'win' : 'loss');
+      }
       updateHud();
       renderBoard();
       return;
@@ -354,7 +445,7 @@ function renderBoard() {
           boardSvg.appendChild(txt);
         }
       } else {
-        const canClick = !gameOver && !scoringPhase && currentTurn === 'player';
+        const canClick = !gameOver && !scoringPhase && (isMp() ? isMyMpTurn() : currentTurn === 'player');
         const hit = createSvgEl('rect', {
           x: PAD_X + c * CELL_W + 1,
           y: PAD_Y + r * CELL_H + 1,
@@ -365,7 +456,7 @@ function renderBoard() {
         if (canClick) {
           hit.addEventListener('click', (e) => {
             if (e.button !== 0) return;
-            applyMove(r, c, selectedTool, 'player');
+            applyMove(r, c, selectedTool, isMp() ? myMpSide() : 'player');
           });
         }
         boardSvg.appendChild(hit);
@@ -465,5 +556,98 @@ diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-// 초기 시작
-startNewGame();
+// 초기 시작 (멀티플레이 감지)
+function initMp() {
+  orderGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '예언 (Prophecies)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      clearTimers();
+      mpScoredRoomKey = null;
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ board: Array(ROWS * COLS).fill(null) }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      const flat = Array.isArray(st.board) && st.board.length === ROWS * COLS
+        ? st.board
+        : Array(ROWS * COLS).fill(null);
+      board = Array.from({ length: ROWS }, (_, r) =>
+        Array.from({ length: COLS }, (_, c) => flat[r * COLS + c] || null)
+      );
+
+      if (room.phase === 'setup') {
+        clearTimers();
+        playerScore = 0;
+        aiScore = 0;
+        scoringPhase = false;
+        gameOver = false;
+        activeLine = null;
+        rowBadges = new Array(ROWS).fill(null);
+        colBadges = new Array(COLS).fill(null);
+        matchedCells = new Set();
+        mpScoredRoomKey = null;
+        paletteBar.classList.remove('hidden');
+        resultBanner.classList.add('hidden');
+        updateHud();
+        renderBoard();
+        return;
+      }
+
+      if (room.status === 'finished') {
+        const key = `${urlRoomId}_${room.updatedAt?.seconds || 1}`;
+        if (mpScoredRoomKey !== key) {
+          mpScoredRoomKey = key;
+          playerScore = 0;
+          aiScore = 0;
+          activeLine = null;
+          rowBadges = new Array(ROWS).fill(null);
+          colBadges = new Array(COLS).fill(null);
+          matchedCells = new Set();
+          beginLineByLineScoring();
+        }
+        return;
+      }
+
+      gameOver = false;
+      scoringPhase = false;
+      paletteBar.classList.remove('hidden');
+      resultBanner.classList.add('hidden');
+      const myTurn = isMyMpTurn();
+      const myColor = myMpSide() === 'player' ? '빨강' : '노랑';
+      const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+      hudTurn.textContent = myTurn ? `내 차례 (${myColor})` : `${oppName} 차례`;
+      hudEmpty.textContent = String(getEmptyCells(board).length);
+      statusText.textContent = myTurn ? '숫자 또는 X 선택 후 빈 칸 클릭' : `${oppName} 선택 대기 중...`;
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

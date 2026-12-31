@@ -17,7 +17,8 @@ import {
   subscribeRoom,
   updateRoom,
   watchAuth,
-} from '../../firebase-auth.js?v=3';
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 400;
@@ -87,10 +88,8 @@ function createSvgEl(tag, attrs = {}) {
 function startNewGame() {
   if (isMp()) {
     if (!mpRoom || !mpUser) return;
-    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
     updateRoom(urlRoomId, {
-      stateJson: JSON.stringify({ board: makeInitialNeutronBoard(), turnStep: 'piece', lastArrow: null }),
-      turnId: nextFirst,
+      phase: 'setup',
       winnerId: null,
       status: 'playing',
     });
@@ -581,6 +580,23 @@ function initMp() {
   diffGroup.closest('.option-group').classList.add('hidden');
   statusText.textContent = '로그인 확인 중...';
 
+  const mpLobby = createMpLobby({
+    gameTitle: '중성자',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ board: makeInitialNeutronBoard(), turnStep: 'piece', lastArrow: null }),
+      });
+    },
+  });
+
   watchAuth(async (user) => {
     if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
     mpUser = user;
@@ -589,6 +605,7 @@ function initMp() {
     mpUnsub = subscribeRoom(urlRoomId, (room) => {
       if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
       mpRoom = room;
+      mpLobby.sync(room, user.uid);
       if (room.p2Id === user.uid && !room.p2Name && prof) {
         updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
       }

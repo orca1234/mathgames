@@ -9,6 +9,15 @@ import {
   getEmptyNeighbors,
   getMaxValue,
 } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 420;
@@ -48,6 +57,36 @@ let selectedCell = null; // { r, c }
 let gameOver = false;
 let aiTimer = null;
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
+function activeSeqSide() { return isMp() ? myMpSide() : 'player'; }
+
+function buildInitialSeqState(size) {
+  const b = Array.from({ length: size }, () => new Array(size).fill(null));
+  if (size === 7) b[3][3] = { owner: null, value: 0, blocked: true };
+  const l = [];
+  for (const [r, c, v] of [[0, 0, 1], [1, 1, 2], [2, 2, 3]]) {
+    b[r][c] = { owner: 'player', value: v, blocked: false };
+  }
+  l.push({ fromR: 0, fromC: 0, toR: 1, toC: 1, owner: 'player' });
+  l.push({ fromR: 1, fromC: 1, toR: 2, toC: 2, owner: 'player' });
+  const last = size - 1;
+  for (const [r, c, v] of [[last, last, 1], [last - 1, last - 1, 2], [last - 2, last - 2, 3]]) {
+    b[r][c] = { owner: 'ai', value: v, blocked: false };
+  }
+  l.push({ fromR: last, fromC: last, toR: last - 1, toC: last - 1, owner: 'ai' });
+  l.push({ fromR: last - 1, fromC: last - 1, toR: last - 2, toC: last - 2, owner: 'ai' });
+  return { gridSize: size, board: b.flat(), links: l };
+}
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -57,6 +96,17 @@ function createSvgEl(tag, attrs = {}) {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, {
+      phase: 'setup',
+      pendingSize: gridSize,
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   if (aiTimer !== null) {
     clearTimeout(aiTimer);
     aiTimer = null;
@@ -197,6 +247,36 @@ function advanceTurn() {
 }
 
 function placeMove(move, owner) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn() || owner !== myMpSide()) return;
+    if (board[move.toR][move.toC] !== null) return;
+    const nextBoard = board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+    nextBoard[move.toR][move.toC] = { owner, value: move.nextValue, blocked: false };
+    const nextLinks = [...links, {
+      fromR: move.fromR,
+      fromC: move.fromC,
+      toR: move.toR,
+      toC: move.toC,
+      owner,
+    }];
+    const oppSide = owner === 'player' ? 'ai' : 'player';
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const myMoves = getAllMoves(nextBoard, gridSize, owner);
+    const oppMoves = getAllMoves(nextBoard, gridSize, oppSide);
+    const stateJson = JSON.stringify({ gridSize, board: nextBoard.flat(), links: nextLinks });
+
+    if (myMoves.length === 0 && oppMoves.length === 0) {
+      const pMax = getMaxValue(nextBoard, gridSize, 'player');
+      const aMax = getMaxValue(nextBoard, gridSize, 'ai');
+      const winnerId = pMax === aMax ? 'DRAW' : pMax > aMax ? mpRoom.p1Id : mpRoom.p2Id;
+      updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId });
+    } else {
+      const nextTurnId = oppMoves.length > 0 ? oppId : mpUser.uid;
+      updateRoom(urlRoomId, { stateJson, turnId: nextTurnId });
+    }
+    selectedCell = null;
+    return;
+  }
   if (gameOver || owner !== currentTurn) return;
   if (board[move.toR][move.toC] !== null) return;
 
@@ -227,11 +307,16 @@ function scheduleAiTurn() {
 }
 
 function handleCellClick(r, c) {
-  if (gameOver || currentTurn !== 'player') return;
+  const mySide = activeSeqSide();
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+  } else {
+    if (gameOver || currentTurn !== 'player') return;
+  }
   const cell = board[r][c];
 
   // 내 숫자 선택
-  if (cell && !cell.blocked && cell.owner === 'player') {
+  if (cell && !cell.blocked && cell.owner === mySide) {
     const neigh = getEmptyNeighbors(board, gridSize, r, c);
     if (neigh.length === 0) {
       statusText.textContent = '주변 빈 칸 없음 / 다른 숫자 선택';
@@ -249,7 +334,7 @@ function handleCellClick(r, c) {
     const dc = Math.abs(c - selectedCell.c);
     if (dr <= 1 && dc <= 1 && (dr + dc > 0)) {
       const origin = board[selectedCell.r][selectedCell.c];
-      if (origin && origin.owner === 'player') {
+      if (origin && origin.owner === mySide) {
         placeMove(
           {
             fromR: selectedCell.r,
@@ -258,7 +343,7 @@ function handleCellClick(r, c) {
             toC: c,
             nextValue: origin.value + 1,
           },
-          'player'
+          mySide
         );
       }
     }
@@ -275,10 +360,12 @@ function renderBoard() {
   const aMax = getMaxValue(board, gridSize, 'ai');
 
   // 유효 인접 빈 칸 계산
+  const mySide = activeSeqSide();
+  const myTurnNow = isMp() ? isMyMpTurn() : currentTurn === 'player';
   const validTargets = new Set();
-  if (!gameOver && currentTurn === 'player' && selectedCell) {
+  if (!gameOver && myTurnNow && selectedCell) {
     const sc = board[selectedCell.r][selectedCell.c];
-    if (sc && sc.owner === 'player') {
+    if (sc && sc.owner === mySide) {
       for (const n of getEmptyNeighbors(board, gridSize, selectedCell.r, selectedCell.c)) {
         validTargets.add(`${n.r},${n.c}`);
       }
@@ -291,7 +378,7 @@ function renderBoard() {
       const x = BOARD_PAD + c * step;
       const y = BOARD_PAD + r * step;
       const cell = board[r][c];
-      const isSelected = selectedCell && selectedCell.r === r && selectedCell.c === c && currentTurn === 'player' && !gameOver;
+      const isSelected = selectedCell && selectedCell.r === r && selectedCell.c === c && myTurnNow && !gameOver;
       const isTarget = validTargets.has(`${r},${c}`);
 
       if (cell && cell.blocked) {
@@ -400,8 +487,8 @@ function renderBoard() {
       const cell = board[r][c];
       const interactive =
         !gameOver &&
-        currentTurn === 'player' &&
-        ((cell && !cell.blocked && cell.owner === 'player') || validTargets.has(`${r},${c}`));
+        myTurnNow &&
+        ((cell && !cell.blocked && cell.owner === mySide) || validTargets.has(`${r},${c}`));
 
       const hit = createSvgEl('rect', {
         x: BOARD_PAD + c * step,
@@ -462,5 +549,103 @@ diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-// 초기 시작
-startNewGame();
+// 초기 시작 (멀티플레이 감지)
+function initMp() {
+  orderGroup.closest('.option-group').classList.add('hidden');
+  sizeGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '수연 (Sequencium)',
+    sizes: [
+      { val: 6, label: '6×6' },
+      { val: 7, label: '7×7 (중앙 막힘)' },
+      { val: 8, label: '8×8' },
+    ],
+    defaultSize: 6,
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      const nextSize = [6, 7, 8].includes(Number(r.pendingSize)) ? Number(r.pendingSize) : 6;
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify(buildInitialSeqState(nextSize)),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      gridSize = [6, 7, 8].includes(Number(st.gridSize)) ? Number(st.gridSize) : 6;
+      if (Array.isArray(st.board) && st.board.length === gridSize * gridSize) {
+        board = Array.from({ length: gridSize }, (_, r) =>
+          Array.from({ length: gridSize }, (_, c) => st.board[r * gridSize + c] || null)
+        );
+        links = Array.isArray(st.links) ? st.links : [];
+      } else {
+        const init = buildInitialSeqState(gridSize);
+        board = Array.from({ length: gridSize }, (_, r) =>
+          Array.from({ length: gridSize }, (_, c) => init.board[r * gridSize + c] || null)
+        );
+        links = init.links;
+      }
+      gameOver = room.status === 'finished';
+
+      const pMax = getMaxValue(board, gridSize, 'player');
+      const aMax = getMaxValue(board, gridSize, 'ai');
+      hudPlayerMax.textContent = String(pMax);
+      hudAiMax.textContent = String(aMax);
+
+      let emptyCount = 0;
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          if (board[r][c] === null) emptyCount++;
+        }
+      }
+      hudEmpty.textContent = String(emptyCount);
+
+      if (gameOver) {
+        const title = room.winnerId === 'DRAW' ? '무승부' : room.winnerId === user.uid ? '승리' : '패배';
+        resultTitle.textContent = title;
+        resultDetail.textContent = `빨강 ${pMax} : 갈색 ${aMax}`;
+        statusText.textContent = `종료 / ${title}`;
+        hudTurn.textContent = title;
+        resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${links.length}`) {
+          mpRecordedKey = `${urlRoomId}_${links.length}`;
+          recordMatchResult(user.uid, room.winnerId === 'DRAW' ? 'draw' : room.winnerId === user.uid ? 'win' : 'loss');
+        }
+      } else {
+        resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const myColor = myMpSide() === 'player' ? '빨강' : '갈색';
+        const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        hudTurn.textContent = myTurn ? `내 차례 (${myColor})` : `${oppName} 차례`;
+        statusText.textContent = myTurn
+          ? `${myColor} 숫자 선택 후 인접 빈 칸 클릭`
+          : `${oppName} 선택 대기 중...`;
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

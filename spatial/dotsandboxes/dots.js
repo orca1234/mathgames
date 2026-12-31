@@ -16,7 +16,8 @@ import {
   subscribeRoom,
   updateRoom,
   watchAuth,
-} from '../../firebase-auth.js?v=3';
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 420;
@@ -81,10 +82,9 @@ function createSvgEl(tag, attrs = {}) {
 function startNewGame() {
   if (isMp()) {
     if (!mpRoom || !mpUser) return;
-    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
     updateRoom(urlRoomId, {
-      stateJson: JSON.stringify({ dotCount: 6, edges: [], boxes: Array.from({ length: 5 }, () => Array(5).fill(null)), lastEdgeKey: null }),
-      turnId: nextFirst,
+      phase: 'setup',
+      pendingSize: dotCount,
       winnerId: null,
       status: 'playing',
     });
@@ -461,6 +461,36 @@ function initMp() {
   diffGroup.closest('.option-group').classList.add('hidden');
   statusText.textContent = '로그인 확인 중...';
 
+  const mpLobby = createMpLobby({
+    gameTitle: '점과 상자',
+    sizes: [
+      { val: 4, label: '4×4 점' },
+      { val: 5, label: '5×5 점' },
+      { val: 6, label: '6×6 점' },
+    ],
+    defaultSize: 6,
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      const nextDots = Math.max(4, Math.min(6, Number(r.pendingSize) || 6));
+      const boxCount = nextDots - 1;
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({
+          dotCount: nextDots,
+          edges: [],
+          boxes: Array.from({ length: boxCount }, () => Array(boxCount).fill(null)),
+          lastEdgeKey: null,
+        }),
+      });
+    },
+  });
+
   watchAuth(async (user) => {
     if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
     mpUser = user;
@@ -469,6 +499,7 @@ function initMp() {
     mpUnsub = subscribeRoom(urlRoomId, (room) => {
       if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
       mpRoom = room;
+      mpLobby.sync(room, user.uid);
       if (room.p2Id === user.uid && !room.p2Name && prof) {
         updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
       }
@@ -504,8 +535,12 @@ function initMp() {
         const myTurn = isMyMpTurn();
         const myLabel = myMpSide() === 'player' ? 'B' : 'O';
         const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        const firstUid = room.firstTurnId || room.p1Id;
+        const firstLabel = firstUid === user.uid ? '나 선공' : `${oppName} 선공`;
         hudTurn.textContent = myTurn ? `내 차례 (${myLabel})` : `${oppName} 차례`;
-        statusText.textContent = myTurn ? '내 차례 · 점 사이 선 클릭 연결' : `${oppName} 선택 대기 중...`;
+        statusText.textContent = drawnEdges.size === 0
+          ? `[${firstLabel}] ${myTurn ? '점 사이 선 클릭 연결' : `${oppName} 첫 수 대기 중...`}`
+          : (myTurn ? '내 차례 · 점 사이 선 클릭 연결' : `${oppName} 선택 대기 중...`);
       }
       renderBoard();
     });

@@ -200,7 +200,8 @@ export async function createRoomAndInvite(
   gameTitle,
   href,
   initialState,
-  orderMode = 'random'
+  orderMode = 'random',
+  pendingSize = null
 ) {
   let firstTurnId = myProfile.id;
   if (orderMode === 'second') {
@@ -209,9 +210,10 @@ export async function createRoomAndInvite(
     firstTurnId = Math.random() < 0.5 ? myProfile.id : friendUid;
   }
 
-  const roomRef = await addDoc(collection(db, 'rooms'), {
+  const roomData = {
     gameKey,
     orderMode,
+    phase: 'setup',
     p1Id: myProfile.id,
     p2Id: friendUid,
     p1Name: myProfile.nickname || myProfile.username,
@@ -223,7 +225,12 @@ export async function createRoomAndInvite(
     status: 'playing',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (pendingSize !== null && pendingSize !== undefined) {
+    roomData.pendingSize = pendingSize;
+  }
+
+  const roomRef = await addDoc(collection(db, 'rooms'), roomData);
 
   const inviteRef = await addDoc(collection(db, 'invites'), {
     fromId: myProfile.id,

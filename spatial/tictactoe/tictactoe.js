@@ -17,7 +17,8 @@ import {
   subscribeRoom,
   updateRoom,
   watchAuth,
-} from '../../firebase-auth.js?v=3';
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 450;
@@ -119,31 +120,9 @@ function clearAiTimer() {
 function startNewGame() {
   if (isMultiplayer()) {
     if (!mpRoom || !mpUser) return;
-    const isUlt = mpRoom.gameKey === 'ultimate_tictactoe';
-    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
-    const resetState = isUlt
-      ? {
-          mode: 'ultimate',
-          miniBoards: Array.from({ length: 3 }, () =>
-            Array.from({ length: 3 }, () =>
-              Array.from({ length: 3 }, () => Array(3).fill(null))
-            )
-          ),
-          miniWinners: Array.from({ length: 3 }, () => Array(3).fill(null)),
-          moveCount: 0,
-          bigWinLine: null,
-        }
-      : {
-          mode: 'nxn',
-          gridN: 3,
-          winK: 3,
-          board: ['', '', '', '', '', '', '', '', ''],
-          moveCount: 0,
-          winLine: null,
-        };
     updateRoom(urlRoomId, {
-      stateJson: JSON.stringify(resetState),
-      turnId: nextFirst,
+      phase: 'setup',
+      pendingSize: gridN,
       winnerId: null,
       status: 'playing',
     });
@@ -261,16 +240,16 @@ async function handleNxNMove(r, c, owner) {
     nextBoard[r][c] = myMark;
     const nextMoves = moveCount + 1;
 
-    const win = checkLineWinner(nextBoard, 3, 3);
-    const full = isBoardFull(nextBoard, 3);
+    const win = checkLineWinner(nextBoard, gridN, winK);
+    const full = isBoardFull(nextBoard, gridN);
     const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
 
     const serialized = nextBoard.flat().map((v) => v || '');
     const patch = {
       stateJson: JSON.stringify({
         mode: 'nxn',
-        gridN: 3,
-        winK: 3,
+        gridN,
+        winK,
         board: serialized,
         moveCount: nextMoves,
         winLine: win ? win.line : null,
@@ -671,6 +650,7 @@ function initMultiplayerRoom() {
   inputN.disabled = true;
   statusText.textContent = '로그인 상태 확인 중...';
 
+  let mpLobby = null;
   watchAuth(async (user) => {
     if (!user) {
       statusText.textContent = '친구 대전은 허브에서 로그인 후 입장 필요';
@@ -694,6 +674,49 @@ function initMultiplayerRoom() {
       const isUlt = st.mode === 'ultimate' || room.gameKey === 'ultimate_tictactoe';
       mode = isUlt ? 'ultimate' : 'nxn';
 
+      if (!mpLobby) {
+        mpLobby = createMpLobby({
+          gameTitle: isUlt ? '궁극 틱택토 (3x3)' : '틱택토 (N x N)',
+          sizes: isUlt
+            ? null
+            : [3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ val: n, label: `${n}×${n}` })),
+          defaultSize: Number(st.gridN) || 3,
+          onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+          onStart: (r) => {
+            const firstId = pickFirstTurnId(r);
+            const nextN = Math.max(3, Math.min(10, Number(r.pendingSize) || gridN || 3));
+            const nextState = isUlt
+              ? {
+                  mode: 'ultimate',
+                  miniBoards: Array.from({ length: 3 }, () =>
+                    Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => Array(3).fill(null)))
+                  ),
+                  miniWinners: Array.from({ length: 3 }, () => Array(3).fill(null)),
+                  moveCount: 0,
+                  bigWinLine: null,
+                }
+              : {
+                  mode: 'nxn',
+                  gridN: nextN,
+                  winK: getWinLength(nextN),
+                  board: Array(nextN * nextN).fill(''),
+                  moveCount: 0,
+                  winLine: null,
+                };
+            mpRecordedRoomId = null;
+            updateRoom(urlRoomId, {
+              phase: 'playing',
+              firstTurnId: firstId,
+              turnId: firstId,
+              winnerId: null,
+              status: 'playing',
+              stateJson: JSON.stringify(nextState),
+            });
+          },
+        });
+      }
+      mpLobby.sync(room, user.uid);
+
       if (isUlt) {
         miniBoards = st.miniBoards || Array.from({ length: 3 }, () =>
           Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => Array(3).fill(null)))
@@ -702,21 +725,23 @@ function initMultiplayerRoom() {
         bigWinLine = st.bigWinLine || null;
         moveCount = st.moveCount || 0;
       } else {
-        const flat = Array.isArray(st.board) && st.board.length === 9
+        gridN = Math.max(3, Math.min(15, Number(st.gridN) || 3));
+        winK = Number(st.winK) || getWinLength(gridN);
+        inputN.value = String(gridN);
+        nMirror.textContent = String(gridN);
+        const flat = Array.isArray(st.board) && st.board.length === gridN * gridN
           ? st.board
-          : ['', '', '', '', '', '', '', '', ''];
-        nxnBoard = [
-          [flat[0] || null, flat[1] || null, flat[2] || null],
-          [flat[3] || null, flat[4] || null, flat[5] || null],
-          [flat[6] || null, flat[7] || null, flat[8] || null],
-        ];
+          : Array(gridN * gridN).fill('');
+        nxnBoard = Array.from({ length: gridN }, (_, r) =>
+          Array.from({ length: gridN }, (_, c) => flat[r * gridN + c] || null)
+        );
         moveCount = st.moveCount || 0;
         winLine = st.winLine || null;
       }
       gameOver = room.status === 'finished';
 
-      hudMode.textContent = isUlt ? '친구 궁극 3x3' : '친구 대전 3x3';
-      hudGoal.textContent = `내 말: ${myMpMark()}`;
+      hudMode.textContent = isUlt ? '친구 궁극 3x3' : `친구 ${gridN}x${gridN}`;
+      hudGoal.textContent = isUlt ? `내 말: ${myMpMark()}` : `${winK}목 / ${myMpMark()}`;
       hudMoves.textContent = `${moveCount}수`;
 
       if (gameOver) {
@@ -735,10 +760,12 @@ function initMultiplayerRoom() {
         resultBanner.classList.add('hidden');
         const myTurn = isMyMpTurn();
         const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        const firstUid = room.firstTurnId || room.p1Id;
+        const firstLabel = firstUid === user.uid ? '나 선공' : `${oppName} 선공`;
         hudTurn.textContent = myTurn ? `내 차례 (${myMpMark()})` : `${oppName} 차례`;
-        statusText.textContent = myTurn
-          ? `내 차례 · 빈 칸 클릭하여 ${myMpMark()} 배치`
-          : `${oppName} 선택 대기 중...`;
+        statusText.textContent = moveCount === 0
+          ? `[${firstLabel}] ${myTurn ? `빈 칸 클릭하여 ${myMpMark()} 배치` : `${oppName} 첫 수 대기 중...`}`
+          : (myTurn ? `내 차례 · 빈 칸 클릭하여 ${myMpMark()} 배치` : `${oppName} 선택 대기 중...`);
         renderBoard();
       }
     });

@@ -4,6 +4,15 @@
  */
 
 import { MAX_NUM, buildPyramid, chooseAiNode } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -38,6 +47,17 @@ let gameOver = false;
 let aiTimer = null;
 let blackHoleId = null;
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -54,6 +74,16 @@ function clearTimer() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, {
+      phase: 'setup',
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   nodes = buildPyramid();
   if (turnOrderPref === 'random') {
@@ -138,6 +168,59 @@ function triggerBlackHole() {
 }
 
 function placeNumber(nodeId, owner) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn() || owner !== myMpSide()) return;
+    const nextNodes = nodes.map((n) => ({ ...n, neighbors: [...n.neighbors] }));
+    const node = nextNodes[nodeId];
+    if (!node || node.owner !== null) return;
+    let nextP1 = playerNext;
+    let nextP2 = aiNext;
+    node.owner = owner;
+    if (owner === 'player') {
+      node.value = nextP1++;
+    } else {
+      node.value = nextP2++;
+    }
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    if (nextP1 > MAX_NUM && nextP2 > MAX_NUM) {
+      const hole = nextNodes.find((n) => n.owner === null);
+      let pLoss = 0;
+      let aLoss = 0;
+      if (hole) {
+        hole.isBlackHole = true;
+        for (const nid of hole.neighbors) {
+          const adj = nextNodes[nid];
+          adj.destroyed = true;
+          if (adj.owner === 'player') pLoss += adj.value || 0;
+          if (adj.owner === 'ai') aLoss += adj.value || 0;
+        }
+      }
+      const winnerId = pLoss === aLoss ? 'DRAW' : pLoss < aLoss ? mpRoom.p1Id : mpRoom.p2Id;
+      updateRoom(urlRoomId, {
+        stateJson: JSON.stringify({
+          nodes: nextNodes,
+          p1Next: nextP1,
+          p2Next: nextP2,
+          blackHoleId: hole ? hole.id : null,
+          pLoss,
+          aLoss,
+        }),
+        status: 'finished',
+        winnerId,
+      });
+    } else {
+      updateRoom(urlRoomId, {
+        stateJson: JSON.stringify({
+          nodes: nextNodes,
+          p1Next: nextP1,
+          p2Next: nextP2,
+          blackHoleId: null,
+        }),
+        turnId: oppId,
+      });
+    }
+    return;
+  }
   if (gameOver || owner !== currentTurn) return;
   const node = nodes[nodeId];
   if (!node || node.owner !== null) return;
@@ -220,7 +303,7 @@ function renderPyramid() {
       strokeWidth = 2.2;
     }
 
-    const canClick = !gameOver && currentTurn === 'player' && node.owner === null;
+    const canClick = !gameOver && (isMp() ? isMyMpTurn() : currentTurn === 'player') && node.owner === null;
     const circle = createSvgEl('circle', {
       cx: node.x,
       cy: node.y,
@@ -234,7 +317,7 @@ function renderPyramid() {
     if (canClick) {
       circle.addEventListener('click', (e) => {
         if (e.button !== 0) return;
-        placeNumber(node.id, 'player');
+        placeNumber(node.id, isMp() ? myMpSide() : 'player');
       });
     }
     pyramidSvg.appendChild(circle);
@@ -293,4 +376,80 @@ diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-startNewGame();
+function initMp() {
+  orderGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '블랙홀 (Black Hole)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ nodes: buildPyramid(), p1Next: 1, p2Next: 1, blackHoleId: null }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      nodes = Array.isArray(st.nodes) && st.nodes.length > 0 ? st.nodes : buildPyramid();
+      playerNext = Number(st.p1Next) || 1;
+      aiNext = Number(st.p2Next) || 1;
+      blackHoleId = st.blackHoleId ?? null;
+      gameOver = room.status === 'finished';
+
+      const mySide = myMpSide();
+      const myNext = mySide === 'player' ? playerNext : aiNext;
+      hudNext.textContent = myNext <= MAX_NUM ? String(myNext) : '완료';
+
+      if (gameOver) {
+        const pLoss = st.pLoss ?? 0;
+        const aLoss = st.aLoss ?? 0;
+        hudPLoss.textContent = String(pLoss);
+        hudALoss.textContent = String(aLoss);
+        const title = room.winnerId === 'DRAW' ? '무승부' : room.winnerId === user.uid ? '승리' : '패배';
+        resultTitle.textContent = title;
+        resultDetail.textContent = `손실 합 분홍 ${pLoss} : 빨강 ${aLoss} (작은 쪽 승리)`;
+        statusText.textContent = `블랙홀 붕괴 완료 / ${title}`;
+        hudTurn.textContent = title;
+        resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${pLoss}_${aLoss}`) {
+          mpRecordedKey = `${urlRoomId}_${pLoss}_${aLoss}`;
+          recordMatchResult(user.uid, room.winnerId === 'DRAW' ? 'draw' : room.winnerId === user.uid ? 'win' : 'loss');
+        }
+      } else {
+        hudPLoss.textContent = '-';
+        hudALoss.textContent = '-';
+        resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const myColor = mySide === 'player' ? '분홍' : '빨강';
+        const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        hudTurn.textContent = myTurn ? `내 차례 (${myColor})` : `${oppName} 차례`;
+        statusText.textContent = myTurn ? `빈 원 클릭하여 ${myNext} 배치` : `${oppName} 배치 대기 중...`;
+      }
+      renderPyramid();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();
