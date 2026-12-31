@@ -710,32 +710,43 @@ async function openGameInviteModal(gameId) {
   const baseGame = MULTI_GAMES.find((x) => x.key === selectedKey);
   if (!baseGame) return;
 
-  const modal = showOverlay(`
-    <div class="mp-modal-head">
-      <h3>친구와 함께하기</h3>
-      <button type="button" class="mp-close-btn">닫기</button>
-    </div>
-    <div class="mp-section">
-      <div class="mp-section-title" id="mp-gi-title">${baseGame.title}</div>
-      ${
-        isTtt
-          ? `
-        <div class="mp-tabs">
-          <button type="button" class="mp-tab active" data-key="tictactoe">일반 N×N</button>
-          <button type="button" class="mp-tab" data-key="ultimate_tictactoe">궁극 틱택토</button>
-        </div>
-      `
-          : ''
-      }
-    </div>
-    <div class="mp-section">
-      <div class="mp-section-title">초대할 친구 선택</div>
-      <div class="mp-friend-list" id="mp-gi-list"></div>
-    </div>
-    <div class="mp-msg" id="mp-gi-msg"></div>
-  `);
+  closeModals();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'mp-backdrop';
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) closeModals();
+  });
 
-  modal.querySelector('.mp-close-btn').addEventListener('click', closeOverlay);
+  backdrop.innerHTML = `
+    <div class="mp-modal" role="dialog" aria-label="친구와 함께하기">
+      <div class="mp-modal-head">
+        <h3>친구와 함께하기</h3>
+        <button type="button" class="mp-close-btn">닫기</button>
+      </div>
+      <div class="mp-section">
+        <div class="mp-section-title" id="mp-gi-title">${baseGame.title}</div>
+        ${
+          isTtt
+            ? `
+          <div class="mp-tabs">
+            <button type="button" class="mp-tab active" data-key="tictactoe">일반 N×N</button>
+            <button type="button" class="mp-tab" data-key="ultimate_tictactoe">궁극 틱택토</button>
+          </div>
+        `
+            : ''
+        }
+      </div>
+      <div class="mp-section">
+        <div class="mp-section-title">초대할 친구 선택</div>
+        <div class="mp-friend-list" id="mp-gi-list"></div>
+      </div>
+      <div class="mp-msg" id="mp-gi-msg"></div>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+
+  const modal = backdrop.querySelector('.mp-modal');
+  modal.querySelector('.mp-close-btn').addEventListener('click', closeModals);
   const titleEl = modal.querySelector('#mp-gi-title');
   const listEl = modal.querySelector('#mp-gi-list');
   const msgEl = modal.querySelector('#mp-gi-msg');
