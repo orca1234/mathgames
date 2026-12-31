@@ -26,7 +26,8 @@ service cloud.firestore {
     // 2. 친구 관계
     match /friendships/{docId} {
       allow read: if request.auth != null
-        && (resource.data.requesterId == request.auth.uid
+        && (resource == null
+            || resource.data.requesterId == request.auth.uid
             || resource.data.addresseeId == request.auth.uid);
       allow create: if request.auth != null
         && request.resource.data.requesterId == request.auth.uid;

@@ -118,7 +118,7 @@ function clearAiTimer() {
 function startNewGame() {
   if (isMultiplayer()) {
     if (!mpRoom || !mpUser) return;
-    const empty = [['', '', ''], ['', '', ''], ['', '', '']];
+    const empty = ['', '', '', '', '', '', '', '', ''];
     updateRoom(urlRoomId, {
       state: { mode: 'nxn', gridN: 3, winK: 3, board: empty, moveCount: 0, winLine: null },
       turnId: mpRoom.p1Id,
@@ -243,7 +243,7 @@ async function handleNxNMove(r, c, owner) {
     const full = isBoardFull(nextBoard, 3);
     const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
 
-    const serialized = nextBoard.map((row) => row.map((v) => v || ''));
+    const serialized = nextBoard.flat().map((v) => v || '');
     const patch = {
       state: {
         mode: 'nxn',
@@ -619,8 +619,14 @@ function initMultiplayerRoom() {
       }
 
       const st = room.state || {};
-      const b = st.board || [['', '', ''], ['', '', ''], ['', '', '']];
-      nxnBoard = b.map((row) => row.map((v) => v || null));
+      const flat = Array.isArray(st.board) && st.board.length === 9
+        ? st.board
+        : ['', '', '', '', '', '', '', '', ''];
+      nxnBoard = [
+        [flat[0] || null, flat[1] || null, flat[2] || null],
+        [flat[3] || null, flat[4] || null, flat[5] || null],
+        [flat[6] || null, flat[7] || null, flat[8] || null],
+      ];
       moveCount = st.moveCount || 0;
       winLine = st.winLine || null;
       gameOver = room.status === 'finished';

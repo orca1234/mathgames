@@ -33,7 +33,7 @@ const MULTI_GAMES = [
       mode: 'nxn',
       gridN: 3,
       winK: 3,
-      board: [['', '', ''], ['', '', ''], ['', '', '']],
+      board: ['', '', '', '', '', '', '', '', ''],
       moveCount: 0,
       winLine: null,
     }),
@@ -505,12 +505,22 @@ async function openFriendsModal() {
           <button type="button" class="mp-btn-sm primary">초대</button>
         </div>
       `;
-      item.querySelector('button').addEventListener('click', async () => {
+      const invBtn = item.querySelector('button');
+      invBtn.addEventListener('click', async () => {
         const gameKey = item.querySelector('select').value;
         const g = MULTI_GAMES.find((x) => x.key === gameKey);
         if (!g) return;
-        const { roomId } = await createRoomAndInvite(myProfile, otherUid, g.key, g.title, g.href, g.initState());
-        window.location.href = `${g.href}?room=${roomId}`;
+        invBtn.disabled = true;
+        msgEl.className = 'mp-msg';
+        msgEl.textContent = '초대 방 생성 중...';
+        try {
+          const { roomId } = await createRoomAndInvite(myProfile, otherUid, g.key, g.title, g.href, g.initState());
+          window.location.href = `${g.href}?room=${roomId}`;
+        } catch (err) {
+          msgEl.className = 'mp-msg';
+          msgEl.textContent = err?.message || '초대 실패';
+          invBtn.disabled = false;
+        }
       });
       acceptedList.appendChild(item);
     }
