@@ -8,6 +8,14 @@ import {
   checkFiveInRow,
   chooseAiMove,
 } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 420;
@@ -50,6 +58,16 @@ let winLine = null;
 let gameOver = false;
 let aiTimer = null;
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.turnId === mpUser.uid); }
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -76,6 +94,19 @@ function countEmpties() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
+    updateRoom(urlRoomId, {
+      firstTurnId: nextFirst,
+      stateJson: JSON.stringify({ board: Array.from({ length: SIZE }, () => Array(SIZE).fill(null)), winLine: null }),
+      turnId: nextFirst,
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   board = Array.from({ length: SIZE }, () => new Array(SIZE).fill(null));
   const firstIsPlayer = turnOrderPref === 'random' ? Math.random() < 0.5 : turnOrderPref === 'player';
@@ -124,7 +155,32 @@ function finishGame(winnerRole, detail) {
   renderBoard();
 }
 
-function applyMove(r, c, sym, role) {
+async function applyMove(r, c, sym, role) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn() || board[r][c]) return;
+    const nextBoard = board.map((row) => row.slice());
+    nextBoard[r][c] = { sym, role: playerRole };
+    const win = checkFiveInRow(nextBoard);
+    const possible = canOrderStillWin(nextBoard);
+    let empties = 0;
+    for (let rr = 0; rr < SIZE; rr++) for (let cc = 0; cc < SIZE; cc++) if (!nextBoard[rr][cc]) empties++;
+
+    const orderUid = mpRoom.firstTurnId || mpRoom.p1Id;
+    const chaosUid = orderUid === mpRoom.p1Id ? mpRoom.p2Id : mpRoom.p1Id;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+
+    let winnerId = null;
+    if (win) winnerId = orderUid;
+    else if (!possible || empties === 0) winnerId = chaosUid;
+
+    await updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({ board: nextBoard, winLine: win ? win.line : null }),
+      turnId: winnerId ? null : oppId,
+      winnerId,
+      status: winnerId ? 'finished' : 'playing',
+    });
+    return;
+  }
   if (gameOver || role !== currentRole) return;
   if (board[r][c]) return;
 
@@ -213,7 +269,7 @@ function renderBoard() {
           );
         }
       } else {
-        const canClick = !gameOver && currentRole === playerRole;
+        const canClick = isMp() ? (!gameOver && isMyMpTurn()) : (!gameOver && currentRole === playerRole);
         const hit = createSvgEl('rect', {
           x: BOARD_PAD + c * CELL,
           y: BOARD_PAD + r * CELL,
@@ -297,4 +353,65 @@ tabRules.addEventListener('click', () => switchTab('rules'));
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-startNewGame();
+function initMp() {
+  orderGroup.closest('.option-group').classList.add('hidden');
+  roleGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      board = Array.isArray(st.board) && st.board.length === SIZE
+        ? st.board
+        : Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+      winLine = st.winLine || null;
+      gameOver = room.status === 'finished';
+
+      const orderUid = room.firstTurnId || room.p1Id;
+      playerRole = user.uid === orderUid ? 'order' : 'chaos';
+      currentRole = isMyMpTurn() ? playerRole : (playerRole === 'order' ? 'chaos' : 'order');
+
+      const empties = countEmpties();
+      const possible = canOrderStillWin(board);
+      hudSymbol.textContent = selectedSym;
+      hudEmpty.textContent = String(empties);
+      hudPossible.textContent = possible ? '가능' : '불가';
+      hudPossible.style.color = possible ? '#16a34a' : '#ec4899';
+
+      if (gameOver) {
+        symBar.classList.add('hidden');
+        const won = room.winnerId === user.uid;
+        resultTitle.textContent = won ? '승리' : '패배';
+        resultDetail.textContent = room.winnerId === orderUid ? '질서(5목) 승리' : '혼돈 승리';
+        hudTurn.textContent = resultTitle.textContent;
+        statusText.textContent = resultTitle.textContent;
+        resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${empties}`) {
+          mpRecordedKey = `${urlRoomId}_${empties}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        symBar.classList.remove('hidden');
+        resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const roleLabel = playerRole === 'order' ? '질서' : '혼돈';
+        hudTurn.textContent = myTurn ? `내 차례 (${roleLabel})` : '상대 차례';
+        statusText.textContent = myTurn ? 'X 또는 O 선택 후 빈 칸 클릭' : '상대 선택 대기 중...';
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

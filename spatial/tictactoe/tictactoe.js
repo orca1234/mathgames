@@ -12,11 +12,12 @@ import {
 } from './ai.js?v=5';
 import {
   getUserProfile,
+  parseRoomState,
   recordMatchResult,
   subscribeRoom,
   updateRoom,
   watchAuth,
-} from '../../firebase-auth.js?v=1';
+} from '../../firebase-auth.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 450;
@@ -118,10 +119,31 @@ function clearAiTimer() {
 function startNewGame() {
   if (isMultiplayer()) {
     if (!mpRoom || !mpUser) return;
-    const empty = ['', '', '', '', '', '', '', '', ''];
+    const isUlt = mpRoom.gameKey === 'ultimate_tictactoe';
+    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
+    const resetState = isUlt
+      ? {
+          mode: 'ultimate',
+          miniBoards: Array.from({ length: 3 }, () =>
+            Array.from({ length: 3 }, () =>
+              Array.from({ length: 3 }, () => Array(3).fill(null))
+            )
+          ),
+          miniWinners: Array.from({ length: 3 }, () => Array(3).fill(null)),
+          moveCount: 0,
+          bigWinLine: null,
+        }
+      : {
+          mode: 'nxn',
+          gridN: 3,
+          winK: 3,
+          board: ['', '', '', '', '', '', '', '', ''],
+          moveCount: 0,
+          winLine: null,
+        };
     updateRoom(urlRoomId, {
-      state: { mode: 'nxn', gridN: 3, winK: 3, board: empty, moveCount: 0, winLine: null },
-      turnId: mpRoom.p1Id,
+      stateJson: JSON.stringify(resetState),
+      turnId: nextFirst,
       winnerId: null,
       status: 'playing',
     });
@@ -245,14 +267,14 @@ async function handleNxNMove(r, c, owner) {
 
     const serialized = nextBoard.flat().map((v) => v || '');
     const patch = {
-      state: {
+      stateJson: JSON.stringify({
         mode: 'nxn',
         gridN: 3,
         winK: 3,
         board: serialized,
         moveCount: nextMoves,
         winLine: win ? win.line : null,
-      },
+      }),
       turnId: win || full ? null : oppId,
       winnerId: win ? mpUser.uid : full ? 'DRAW' : null,
       status: win || full ? 'finished' : 'playing',
@@ -295,7 +317,57 @@ async function handleNxNMove(r, c, owner) {
 }
 
 // 궁극 틱택토 플레이 (81칸 자유 배치)
-function handleUltimateMove(br, bc, cr, cc, owner) {
+async function handleUltimateMove(br, bc, cr, cc, owner) {
+  if (isMultiplayer()) {
+    if (!isMyMpTurn() || gameOver) return;
+    if (miniWinners[br][bc]) return;
+    if (miniBoards[br][bc][cr][cc]) return;
+
+    const myMark = myMpMark();
+    const nextMini = miniBoards.map((brow) => brow.map((mb) => mb.map((r) => r.slice())));
+    const nextWinners = miniWinners.map((row) => row.slice());
+    nextMini[br][bc][cr][cc] = myMark;
+    const nextMoves = moveCount + 1;
+
+    const miniRes = checkLineWinner(nextMini[br][bc], 3, 3);
+    if (miniRes) nextWinners[br][bc] = miniRes.winner;
+    else if (isBoardFull(nextMini[br][bc], 3)) nextWinners[br][bc] = 'D';
+
+    const cleanBig = nextWinners.map((row) => row.map((v) => (v === 'X' || v === 'O' ? v : null)));
+    const bigRes = checkLineWinner(cleanBig, 3, 3);
+    const allFull = isBoardFull(nextWinners, 3);
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+
+    let winnerId = null;
+    if (bigRes) {
+      winnerId = mpUser.uid;
+    } else if (allFull) {
+      let xCount = 0;
+      let oCount = 0;
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+          if (nextWinners[r][c] === 'X') xCount++;
+          else if (nextWinners[r][c] === 'O') oCount++;
+        }
+      }
+      winnerId = xCount === oCount ? 'DRAW' : (xCount > oCount ? mpRoom.p1Id : mpRoom.p2Id);
+    }
+
+    await updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({
+        mode: 'ultimate',
+        miniBoards: nextMini,
+        miniWinners: nextWinners,
+        moveCount: nextMoves,
+        bigWinLine: bigRes ? bigRes.line : null,
+      }),
+      turnId: winnerId ? null : oppId,
+      winnerId,
+      status: winnerId ? 'finished' : 'playing',
+    });
+    return;
+  }
+
   if (gameOver || owner !== currentTurn) return;
   if (miniWinners[br][bc]) return;
   if (miniBoards[br][bc][cr][cc]) return;
@@ -478,7 +550,7 @@ function renderUltimate() {
           if (val) {
             boardSvg.appendChild(drawMark(val, cx, cy, smallStep, 3.2, dim));
           } else if (!winner) {
-            const canClick = !gameOver && currentTurn === 'player';
+            const canClick = isMultiplayer() ? (isMyMpTurn() && !gameOver) : (!gameOver && currentTurn === 'player');
             const hit = createSvgEl('rect', {
               x: bx + cc * smallStep,
               y: by + cr * smallStep,
@@ -618,20 +690,32 @@ function initMultiplayerRoom() {
         updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
       }
 
-      const st = room.state || {};
-      const flat = Array.isArray(st.board) && st.board.length === 9
-        ? st.board
-        : ['', '', '', '', '', '', '', '', ''];
-      nxnBoard = [
-        [flat[0] || null, flat[1] || null, flat[2] || null],
-        [flat[3] || null, flat[4] || null, flat[5] || null],
-        [flat[6] || null, flat[7] || null, flat[8] || null],
-      ];
-      moveCount = st.moveCount || 0;
-      winLine = st.winLine || null;
+      const st = parseRoomState(room);
+      const isUlt = st.mode === 'ultimate' || room.gameKey === 'ultimate_tictactoe';
+      mode = isUlt ? 'ultimate' : 'nxn';
+
+      if (isUlt) {
+        miniBoards = st.miniBoards || Array.from({ length: 3 }, () =>
+          Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => Array(3).fill(null)))
+        );
+        miniWinners = st.miniWinners || Array.from({ length: 3 }, () => Array(3).fill(null));
+        bigWinLine = st.bigWinLine || null;
+        moveCount = st.moveCount || 0;
+      } else {
+        const flat = Array.isArray(st.board) && st.board.length === 9
+          ? st.board
+          : ['', '', '', '', '', '', '', '', ''];
+        nxnBoard = [
+          [flat[0] || null, flat[1] || null, flat[2] || null],
+          [flat[3] || null, flat[4] || null, flat[5] || null],
+          [flat[6] || null, flat[7] || null, flat[8] || null],
+        ];
+        moveCount = st.moveCount || 0;
+        winLine = st.winLine || null;
+      }
       gameOver = room.status === 'finished';
 
-      hudMode.textContent = '친구 대전 3x3';
+      hudMode.textContent = isUlt ? '친구 궁극 3x3' : '친구 대전 3x3';
       hudGoal.textContent = `내 말: ${myMpMark()}`;
       hudMoves.textContent = `${moveCount}수`;
 

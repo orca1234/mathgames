@@ -9,6 +9,14 @@ import {
   getAdjacentBoxes,
   getAllEdges,
 } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 420;
@@ -51,6 +59,17 @@ let hoverEdgeKey = null;
 let lastEdgeKey = null;
 let aiTimer = null;
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.turnId === mpUser.uid); }
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -60,6 +79,18 @@ function createSvgEl(tag, attrs = {}) {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
+    updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({ dotCount: 6, edges: [], boxes: Array.from({ length: 5 }, () => Array(5).fill(null)), lastEdgeKey: null }),
+      turnId: nextFirst,
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   if (aiTimer !== null) {
     clearTimeout(aiTimer);
     aiTimer = null;
@@ -139,7 +170,52 @@ function checkGameEnd() {
   return true;
 }
 
-function applyEdge(edge, owner) {
+async function applyEdge(edge, owner) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn() || drawnEdges.has(edge.key)) return;
+    const side = myMpSide();
+    const nextEdges = new Map(drawnEdges);
+    nextEdges.set(edge.key, side);
+
+    const boxCount = dotCount - 1;
+    const nextBoxes = boxes.map((row) => row.slice());
+    const edgeSet = new Set(nextEdges.keys());
+    const adj = getAdjacentBoxes(edge, boxCount);
+    let completed = 0;
+    for (const b of adj) {
+      if (nextBoxes[b.r][b.c] === null && countBoxSides(edgeSet, b.r, b.c) === 4) {
+        nextBoxes[b.r][b.c] = side;
+        completed++;
+      }
+    }
+
+    let pCnt = 0;
+    let aCnt = 0;
+    for (let r = 0; r < boxCount; r++) {
+      for (let c = 0; c < boxCount; c++) {
+        if (nextBoxes[r][c] === 'player') pCnt++;
+        else if (nextBoxes[r][c] === 'ai') aCnt++;
+      }
+    }
+    const done = pCnt + aCnt === boxCount * boxCount;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const winnerId = done ? (pCnt === aCnt ? 'DRAW' : pCnt > aCnt ? mpRoom.p1Id : mpRoom.p2Id) : null;
+    const nextTurnId = done ? null : (completed > 0 ? mpUser.uid : oppId);
+
+    await updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({
+        dotCount,
+        edges: Array.from(nextEdges.entries()),
+        boxes: nextBoxes,
+        lastEdgeKey: edge.key,
+      }),
+      turnId: nextTurnId,
+      winnerId,
+      status: done ? 'finished' : 'playing',
+    });
+    return;
+  }
+
   if (gameOver || drawnEdges.has(edge.key)) return;
   if (owner !== currentTurn) return;
 
@@ -290,14 +366,15 @@ function renderBoard() {
     const x2 = edge.type === 'h' ? x1 + step : x1;
     const y2 = edge.type === 'v' ? y1 + step : y1;
 
+    const canDraw = isMp() ? (isMyMpTurn() && !gameOver) : (currentTurn === 'player' && !gameOver);
     const hit = createSvgEl('line', {
       x1,
       y1,
       x2,
       y2,
-      class: `edge-hit ${currentTurn === 'player' && !gameOver ? '' : 'disabled'}`,
+      class: `edge-hit ${canDraw ? '' : 'disabled'}`,
     });
-    if (currentTurn === 'player' && !gameOver) {
+    if (canDraw) {
       hit.addEventListener('pointerenter', () => {
         hoverEdgeKey = edge.key;
         previewLineEl.setAttribute('x1', String(x1));
@@ -376,5 +453,64 @@ diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-// 초기 시작
-startNewGame();
+// 초기 시작 (멀티플레이 감지)
+function initMp() {
+  dotCount = 6;
+  orderGroup.closest('.option-group').classList.add('hidden');
+  sizeGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      dotCount = st.dotCount || 6;
+      const boxCount = dotCount - 1;
+      drawnEdges = new Map(Array.isArray(st.edges) ? st.edges : []);
+      boxes = Array.isArray(st.boxes) && st.boxes.length === boxCount
+        ? st.boxes
+        : Array.from({ length: boxCount }, () => Array(boxCount).fill(null));
+      lastEdgeKey = st.lastEdgeKey || null;
+      gameOver = room.status === 'finished';
+
+      const s = getScores();
+      hudPlayer.textContent = String(s.player);
+      hudAi.textContent = String(s.ai);
+      hudLeft.textContent = String(s.left);
+
+      if (gameOver) {
+        resultTag.textContent = '게임 종료';
+        resultTitle.textContent = room.winnerId === 'DRAW' ? '무승부' : room.winnerId === user.uid ? '승리' : '패배';
+        resultPlayer.textContent = String(s.player);
+        resultAi.textContent = String(s.ai);
+        resultModal.classList.remove('hidden');
+        hudTurn.textContent = resultTitle.textContent;
+        statusText.textContent = resultTitle.textContent;
+        if (mpRecordedKey !== `${urlRoomId}_${drawnEdges.size}`) {
+          mpRecordedKey = `${urlRoomId}_${drawnEdges.size}`;
+          recordMatchResult(user.uid, room.winnerId === 'DRAW' ? 'draw' : room.winnerId === user.uid ? 'win' : 'loss');
+        }
+      } else {
+        resultModal.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const myLabel = myMpSide() === 'player' ? 'B' : 'O';
+        const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        hudTurn.textContent = myTurn ? `내 차례 (${myLabel})` : `${oppName} 차례`;
+        statusText.textContent = myTurn ? '내 차례 · 점 사이 선 클릭 연결' : `${oppName} 선택 대기 중...`;
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

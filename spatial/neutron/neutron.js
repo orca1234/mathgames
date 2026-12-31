@@ -10,6 +10,14 @@ import {
   getNeutronMoves,
   getPieceSlideMoves,
 } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 400;
@@ -47,6 +55,27 @@ let lastArrow = null; // { fromR, fromC, toR, toC }
 let gameOver = false;
 let aiTimer = null;
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.turnId === mpUser.uid); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+
+function makeInitialNeutronBoard() {
+  const b = Array.from({ length: SIZE }, () => new Array(SIZE).fill(null));
+  for (let c = 0; c < SIZE; c++) {
+    b[0][c] = 'ai';
+    b[SIZE - 1][c] = 'player';
+  }
+  b[2][2] = 'N';
+  return b;
+}
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -56,6 +85,18 @@ function createSvgEl(tag, attrs = {}) {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
+    updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({ board: makeInitialNeutronBoard(), turnStep: 'piece', lastArrow: null }),
+      turnId: nextFirst,
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   if (aiTimer !== null) {
     clearTimeout(aiTimer);
     aiTimer = null;
@@ -155,7 +196,61 @@ function checkNeutronWin(nextOwner) {
   return false;
 }
 
-function handleCellClick(r, c) {
+async function handleCellClick(r, c) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+    const mySide = myMpSide();
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+
+    if (turnStep === 'neutron') {
+      const nMoves = getNeutronMoves(board);
+      const match = nMoves.find((m) => m.toR === r && m.toC === c);
+      if (!match) return;
+      const nextBoard = board.map((row) => row.slice());
+      nextBoard[match.fromR][match.fromC] = null;
+      nextBoard[match.toR][match.toC] = 'N';
+      const n = findNeutron(nextBoard);
+      let winnerId = null;
+      if (n.r === SIZE - 1) winnerId = mpRoom.p1Id;
+      else if (n.r === 0) winnerId = mpRoom.p2Id;
+      await updateRoom(urlRoomId, {
+        stateJson: JSON.stringify({ board: nextBoard, turnStep: 'piece', lastArrow: match }),
+        turnId: winnerId ? null : mpUser.uid,
+        winnerId,
+        status: winnerId ? 'finished' : 'playing',
+      });
+      return;
+    }
+
+    if (board[r][c] === mySide) {
+      const slides = getPieceSlideMoves(board, r, c);
+      if (slides.length === 0) { statusText.textContent = '이동 불가 말 / 다른 말 선택'; return; }
+      selectedPiece = { r, c };
+      statusText.textContent = '표시된 끝 칸 클릭 이동';
+      renderBoard();
+      return;
+    }
+
+    if (selectedPiece && board[r][c] === null) {
+      const slides = getPieceSlideMoves(board, selectedPiece.r, selectedPiece.c);
+      const match = slides.find((m) => m.toR === r && m.toC === c);
+      if (!match) return;
+      const nextBoard = board.map((row) => row.slice());
+      nextBoard[match.fromR][match.fromC] = null;
+      nextBoard[match.toR][match.toC] = mySide;
+      selectedPiece = null;
+      const oppHasNeutron = getNeutronMoves(nextBoard).length > 0;
+      const winnerId = oppHasNeutron ? null : mpUser.uid;
+      await updateRoom(urlRoomId, {
+        stateJson: JSON.stringify({ board: nextBoard, turnStep: 'neutron', lastArrow: match }),
+        turnId: winnerId ? null : oppId,
+        winnerId,
+        status: winnerId ? 'finished' : 'playing',
+      });
+    }
+    return;
+  }
+
   if (gameOver || currentTurn !== 'player') return;
 
   if (turnStep === 'neutron') {
@@ -331,7 +426,9 @@ function renderBoard() {
 
   // 이동 가능 대상 계산
   const targetSet = new Set();
-  if (!gameOver && currentTurn === 'player') {
+  const activeSide = isMp() ? myMpSide() : 'player';
+  const myTurnNow = isMp() ? isMyMpTurn() : currentTurn === 'player';
+  if (!gameOver && myTurnNow) {
     if (turnStep === 'neutron') {
       for (const m of getNeutronMoves(board)) {
         targetSet.add(`${m.toR},${m.toC}`);
@@ -424,8 +521,8 @@ function renderBoard() {
 
       const canClick =
         !gameOver &&
-        currentTurn === 'player' &&
-        (targetSet.has(`${r},${c}`) || (turnStep === 'piece' && val === 'player'));
+        myTurnNow &&
+        (targetSet.has(`${r},${c}`) || (turnStep === 'piece' && val === activeSide));
 
       const hit = createSvgEl('rect', {
         x: BOARD_PAD + c * CELL,
@@ -478,5 +575,55 @@ diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-// 초기 시작
-startNewGame();
+// 초기 시작 (멀티플레이 감지)
+function initMp() {
+  orderGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      board = Array.isArray(st.board) && st.board.length === SIZE ? st.board : makeInitialNeutronBoard();
+      turnStep = st.turnStep || 'piece';
+      lastArrow = st.lastArrow || null;
+      gameOver = room.status === 'finished';
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        resultTitle.textContent = won ? '승리' : '패배';
+        resultDetail.textContent = won ? '중성자 승부 결정' : '상대 승리';
+        hudTurn.textContent = resultTitle.textContent;
+        hudStep.textContent = '종료';
+        statusText.textContent = resultTitle.textContent;
+        resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${lastArrow?.toR}_${lastArrow?.toC}`) {
+          mpRecordedKey = `${urlRoomId}_${lastArrow?.toR}_${lastArrow?.toC}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const label = myMpSide() === 'player' ? '노랑' : '회색';
+        hudTurn.textContent = myTurn ? `내 차례 (${label})` : '상대 차례';
+        hudStep.textContent = myTurn ? (turnStep === 'neutron' ? '1단계: 중성자 이동' : '2단계: 내 말 이동') : '상대 대기 중';
+        statusText.textContent = myTurn
+          ? (turnStep === 'neutron' ? '파란 중성자(N) 1칸 이동' : `${label} 말 선택 후 끝까지 이동`)
+          : '상대 선택 대기 중...';
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

@@ -9,6 +9,14 @@ import {
   generateGrapeCluster,
   getAvailableNeighbors,
 } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -42,6 +50,17 @@ let aiPos = null;
 let currentTurn = 'ai'; // 두 번째 배치(AI)가 선공
 let aiTimer = null;
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.turnId === mpUser.uid); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -58,6 +77,20 @@ function clearTimer() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    const fresh = generateGrapeCluster();
+    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
+    updateRoom(urlRoomId, {
+      firstTurnId: nextFirst,
+      stateJson: JSON.stringify({ nodes: fresh, phase: 'setup', p1Pos: null, p2Pos: null }),
+      turnId: nextFirst,
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   nodes = generateGrapeCluster();
   phase = 'setup-player';
@@ -131,7 +164,63 @@ function checkCurrentTurnMovable() {
   return true;
 }
 
-function handleNodeClick(nodeId) {
+async function handleNodeClick(nodeId) {
+  if (isMp()) {
+    if (!isMyMpTurn() || phase === 'over') return;
+    const st = parseRoomState(mpRoom);
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const isP1 = mpRoom.p1Id === mpUser.uid;
+    const nextNodes = nodes.map((n) => ({ ...n }));
+
+    if (st.phase === 'setup') {
+      const p1Pos = isP1 ? nodeId : st.p1Pos;
+      const p2Pos = isP1 ? st.p2Pos : nodeId;
+      if (p1Pos !== null && p2Pos !== null && p1Pos === p2Pos) return;
+      const bothPlaced = p1Pos !== null && p2Pos !== null;
+      await updateRoom(urlRoomId, {
+        stateJson: JSON.stringify({
+          nodes: nextNodes,
+          phase: bothPlaced ? 'play' : 'setup',
+          p1Pos,
+          p2Pos,
+        }),
+        // 책 규칙: 두 번째 배치 쪽이 바로 선공 (turnId 유지)
+        turnId: bothPlaced ? mpUser.uid : oppId,
+        winnerId: null,
+        status: 'playing',
+      });
+      return;
+    }
+
+    // play 단계
+    const myPos = isP1 ? st.p1Pos : st.p2Pos;
+    const oppPos = isP1 ? st.p2Pos : st.p1Pos;
+    const occupied = new Set([myPos, oppPos]);
+    const valid = getAvailableNeighbors(nextNodes, myPos, occupied);
+    if (!valid.includes(nodeId)) return;
+
+    nextNodes[myPos].consumed = true;
+    nextNodes[myPos].owner = isP1 ? 'player' : 'ai';
+    const nextP1Pos = isP1 ? nodeId : st.p1Pos;
+    const nextP2Pos = isP1 ? st.p2Pos : nodeId;
+    const nextOcc = new Set([nextP1Pos, nextP2Pos]);
+    const oppMoves = getAvailableNeighbors(nextNodes, oppPos, nextOcc);
+    const done = oppMoves.length === 0;
+
+    await updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({
+        nodes: nextNodes,
+        phase: 'play',
+        p1Pos: nextP1Pos,
+        p2Pos: nextP2Pos,
+      }),
+      turnId: done ? null : oppId,
+      winnerId: done ? mpUser.uid : null,
+      status: done ? 'finished' : 'playing',
+    });
+    return;
+  }
+
   if (phase === 'setup-player') {
     playerPos = nodeId;
     phase = 'setup-ai';
@@ -312,5 +401,73 @@ diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-// 초기 시작
-startNewGame();
+// 초기 시작 (멀티플레이 감지)
+function initMp() {
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      if (!Array.isArray(st.nodes) || st.nodes.length === 0) {
+        if (room.p1Id === user.uid) {
+          const fresh = generateGrapeCluster();
+          updateRoom(urlRoomId, {
+            stateJson: JSON.stringify({ nodes: fresh, phase: 'setup', p1Pos: null, p2Pos: null }),
+          });
+        }
+        statusText.textContent = '포도송이 생성 중...';
+        return;
+      }
+
+      nodes = st.nodes;
+      playerPos = st.p1Pos ?? null;
+      aiPos = st.p2Pos ?? null;
+      const mySide = myMpSide();
+      const myTurn = isMyMpTurn();
+
+      if (room.status === 'finished') {
+        phase = 'over';
+        const won = room.winnerId === user.uid;
+        resultTitle.textContent = won ? '승리' : '패배';
+        resultDetail.textContent = won ? '상대 이동 불가' : '내 이동 불가';
+        statusText.textContent = resultTitle.textContent;
+        resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${getCounts().left}`) {
+          mpRecordedKey = `${urlRoomId}_${getCounts().left}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        resultBanner.classList.add('hidden');
+        if (st.phase === 'setup') {
+          phase = myTurn ? 'setup-player' : 'setup-ai';
+          currentTurn = mySide;
+          statusText.textContent = myTurn ? '시작할 포도알 1개 클릭' : '상대 시작 위치 선택 대기...';
+        } else {
+          phase = 'play';
+          // renderGrapes가 playerPos 기준으로 클릭 판정하도록 현재 내 위치 연결
+          currentTurn = myTurn ? 'player' : 'ai';
+          if (mySide === 'ai') {
+            playerPos = st.p2Pos;
+            aiPos = st.p1Pos;
+          }
+          statusText.textContent = myTurn ? '인접한 흰 포도알 클릭 이동' : '상대 이동 대기 중...';
+        }
+      }
+      updateHud();
+      renderGrapes();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

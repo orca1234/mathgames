@@ -192,16 +192,33 @@ export function subscribeFriendships(myUid, cb) {
   return () => { unsub1(); unsub2(); };
 }
 
-// 멀티플레이 방 생성 및 초대 발송
-export async function createRoomAndInvite(myProfile, friendUid, gameKey, gameTitle, href, initialState) {
+// 멀티플레이 방 생성 및 초대 발송 (orderMode: 'first' | 'second' | 'random', stateJson 직렬화)
+export async function createRoomAndInvite(
+  myProfile,
+  friendUid,
+  gameKey,
+  gameTitle,
+  href,
+  initialState,
+  orderMode = 'random'
+) {
+  let firstTurnId = myProfile.id;
+  if (orderMode === 'second') {
+    firstTurnId = friendUid;
+  } else if (orderMode === 'random') {
+    firstTurnId = Math.random() < 0.5 ? myProfile.id : friendUid;
+  }
+
   const roomRef = await addDoc(collection(db, 'rooms'), {
     gameKey,
+    orderMode,
     p1Id: myProfile.id,
     p2Id: friendUid,
     p1Name: myProfile.nickname || myProfile.username,
     p2Name: '',
-    state: initialState,
-    turnId: myProfile.id,
+    firstTurnId,
+    stateJson: JSON.stringify(initialState || {}),
+    turnId: firstTurnId,
     winnerId: null,
     status: 'playing',
     createdAt: serverTimestamp(),
@@ -221,6 +238,14 @@ export async function createRoomAndInvite(myProfile, friendUid, gameKey, gameTit
   });
 
   return { roomId: roomRef.id, inviteId: inviteRef.id };
+}
+
+export function parseRoomState(room) {
+  if (!room) return {};
+  if (typeof room.stateJson === 'string') {
+    try { return JSON.parse(room.stateJson); } catch { return {}; }
+  }
+  return room.state || {};
 }
 
 export function subscribeIncomingInvites(myUid, cb) {

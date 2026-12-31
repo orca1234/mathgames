@@ -14,6 +14,14 @@ import {
   countCovered,
   getNewSeedCells,
 } from './ai.js';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 360;
@@ -59,6 +67,16 @@ let gameOver = false;
 let aiTimer = null;
 let previewDir = null;
 
+// 멀티플레이 상태
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.turnId === mpUser.uid); }
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -77,6 +95,25 @@ function createInitialState() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    const nextFirst = Math.random() < 0.5 ? mpRoom.p1Id : mpRoom.p2Id;
+    updateRoom(urlRoomId, {
+      firstTurnId: nextFirst,
+      stateJson: JSON.stringify({
+        grid: Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(0)),
+        usedDirs: [],
+        dandelionTurns: 0,
+        windTurns: 0,
+        phase: 'dandelion',
+      }),
+      turnId: nextFirst,
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedKey = null;
+    return;
+  }
   if (aiTimer !== null) {
     clearTimeout(aiTimer);
     aiTimer = null;
@@ -92,6 +129,7 @@ function startNewGame() {
 }
 
 function isPlayerTurn() {
+  if (isMp()) return !gameOver && isMyMpTurn() && currentTurn === playerRole;
   return !gameOver && currentTurn === playerRole;
 }
 
@@ -144,7 +182,27 @@ function checkGameEnd() {
   return false;
 }
 
-function handleFlowerMove(r, c) {
+async function handleFlowerMove(r, c) {
+  if (isMp()) {
+    if (!isPlayerTurn() || currentTurn !== 'dandelion' || state.grid[r][c] === 2) return;
+    const next = applyFlower(state, r, c);
+    const covered = countCovered(next.grid);
+    const done = covered === GRID_SIZE * GRID_SIZE;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    await updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({
+        grid: next.grid,
+        usedDirs: Array.from(next.usedDirs),
+        dandelionTurns: next.dandelionTurns,
+        windTurns: next.windTurns,
+        phase: 'wind',
+      }),
+      turnId: done ? null : oppId,
+      winnerId: done ? mpUser.uid : null,
+      status: done ? 'finished' : 'playing',
+    });
+    return;
+  }
   if (gameOver || currentTurn !== 'dandelion') return;
   if (state.grid[r][c] === 2) return;
 
@@ -158,7 +216,29 @@ function handleFlowerMove(r, c) {
   maybeScheduleAiTurn();
 }
 
-function handleWindMove(dir) {
+async function handleWindMove(dir) {
+  if (isMp()) {
+    if (!isPlayerTurn() || currentTurn !== 'wind' || state.usedDirs.has(dir.id)) return;
+    const next = applyWind(state, dir);
+    const covered = countCovered(next.grid);
+    const dandelionWon = covered === GRID_SIZE * GRID_SIZE;
+    const done = dandelionWon || next.windTurns >= MAX_TURNS;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const winnerId = done ? (dandelionWon ? oppId : mpUser.uid) : null;
+    await updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({
+        grid: next.grid,
+        usedDirs: Array.from(next.usedDirs),
+        dandelionTurns: next.dandelionTurns,
+        windTurns: next.windTurns,
+        phase: 'dandelion',
+      }),
+      turnId: done ? null : oppId,
+      winnerId,
+      status: done ? 'finished' : 'playing',
+    });
+    return;
+  }
   if (gameOver || currentTurn !== 'wind') return;
   if (state.usedDirs.has(dir.id)) return;
 
@@ -384,5 +464,71 @@ diffGroup.querySelectorAll('.seg-btn').forEach((btn) => {
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-// 초기 시작
-startNewGame();
+// 초기 시작 (멀티플레이 감지)
+function initMp() {
+  roleGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+      const st = parseRoomState(room);
+      const grid = Array.isArray(st.grid) && st.grid.length === GRID_SIZE
+        ? st.grid
+        : Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(0));
+      state = {
+        grid,
+        usedDirs: new Set(Array.isArray(st.usedDirs) ? st.usedDirs : []),
+        dandelionTurns: st.dandelionTurns || 0,
+        windTurns: st.windTurns || 0,
+      };
+      // firstTurnId가 민들레, 상대가 바람
+      const dId = room.firstTurnId || room.p1Id;
+      playerRole = user.uid === dId ? 'dandelion' : 'wind';
+      currentTurn = st.phase === 'wind' ? 'wind' : 'dandelion';
+      gameOver = room.status === 'finished';
+
+      const covered = countCovered(state.grid);
+      const empty = GRID_SIZE * GRID_SIZE - covered;
+      hudLeft.textContent = `민들레 ${MAX_TURNS - state.dandelionTurns} / 바람 ${MAX_TURNS - state.windTurns}`;
+      hudCovered.textContent = `${covered} / 25`;
+      hudEmpty.textContent = String(empty);
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        resultTag.textContent = won ? '승리' : '패배';
+        resultTitle.textContent = empty === 0 ? '민들레 승리' : '바람 승리';
+        resultCovered.textContent = `${covered} / 25`;
+        resultEmpty.textContent = String(empty);
+        hudTurn.textContent = resultTag.textContent;
+        statusText.textContent = resultTitle.textContent;
+        resultModal.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${state.windTurns}_${state.dandelionTurns}`) {
+          mpRecordedKey = `${urlRoomId}_${state.windTurns}_${state.dandelionTurns}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        resultModal.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const roleLabel = playerRole === 'dandelion' ? '민들레' : '바람';
+        hudTurn.textContent = myTurn ? `내 차례 (${roleLabel})` : '상대 차례';
+        statusText.textContent = myTurn
+          ? (playerRole === 'dandelion' ? '빈 칸 클릭하여 민들레 배치' : '원형 휠 방위 끝 클릭')
+          : '상대 선택 대기 중...';
+      }
+      renderAll();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

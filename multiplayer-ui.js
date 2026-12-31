@@ -21,9 +21,9 @@ import {
   subscribeIncomingInvites,
   subscribeSiteSettings,
   watchAuth,
-} from './firebase-auth.js?v=2';
+} from './firebase-auth.js?v=3';
 
-// 현재 실시간 멀티플레이 시범 지원 게임 목록
+// 현재 실시간 멀티플레이 지원 게임 목록 (공간 게임 6종 + 궁극 틱택토)
 const MULTI_GAMES = [
   {
     key: 'tictactoe',
@@ -35,6 +35,79 @@ const MULTI_GAMES = [
       winK: 3,
       board: ['', '', '', '', '', '', '', '', ''],
       moveCount: 0,
+      winLine: null,
+    }),
+  },
+  {
+    key: 'ultimate_tictactoe',
+    title: '궁극 틱택토 (3x3)',
+    href: 'spatial/tictactoe/index.html',
+    initState: () => ({
+      mode: 'ultimate',
+      miniBoards: Array.from({ length: 3 }, () =>
+        Array.from({ length: 3 }, () =>
+          Array.from({ length: 3 }, () => Array(3).fill(null))
+        )
+      ),
+      miniWinners: Array.from({ length: 3 }, () => Array(3).fill(null)),
+      moveCount: 0,
+      bigWinLine: null,
+    }),
+  },
+  {
+    key: 'dotsandboxes',
+    title: '점과 상자',
+    href: 'spatial/dotsandboxes/index.html',
+    initState: () => ({
+      dotCount: 6,
+      hLines: [],
+      vLines: [],
+      boxes: [],
+    }),
+  },
+  {
+    key: 'dandelion',
+    title: '민들레',
+    href: 'spatial/dandelion/index.html',
+    initState: () => ({
+      phase: 'seed', // seed | wind
+      turnNum: 1,
+      flowers: [],
+      seeds: [],
+      usedDirs: [],
+      lastDir: null,
+    }),
+  },
+  {
+    key: 'grapes',
+    title: '포도송이',
+    href: 'spatial/grapes/index.html',
+    initState: () => ({
+      seed: Math.floor(Math.random() * 1000000),
+      phase: 'place', // place | play
+      p1Start: null,
+      p2Start: null,
+      p1Pos: null,
+      p2Pos: null,
+      eaten: [],
+    }),
+  },
+  {
+    key: 'neutron',
+    title: '중성자',
+    href: 'spatial/neutron/index.html',
+    initState: () => ({
+      board: null,
+      phase: 'piece', // 첫 턴 piece | 이후 neutron -> piece
+      isFirstTurn: true,
+    }),
+  },
+  {
+    key: 'orderchaos',
+    title: '질서와 혼돈',
+    href: 'spatial/orderchaos/index.html',
+    initState: () => ({
+      board: Array.from({ length: 6 }, () => Array(6).fill(null)),
       winLine: null,
     }),
   },
@@ -501,20 +574,26 @@ async function openFriendsModal() {
           <span class="mp-friend-sub">${prof?.friendCode || ''} · ${prof?.wins || 0}승 ${prof?.losses || 0}패</span>
         </div>
         <div class="mp-row-inline">
-          <select class="mp-select" aria-label="초대 게임 선택">${options}</select>
+          <select class="mp-select mp-game-sel" aria-label="초대 게임 선택">${options}</select>
+          <select class="mp-select mp-order-sel" aria-label="순서 선택">
+            <option value="random">랜덤</option>
+            <option value="first">선공</option>
+            <option value="second">후공</option>
+          </select>
           <button type="button" class="mp-btn-sm primary">초대</button>
         </div>
       `;
       const invBtn = item.querySelector('button');
       invBtn.addEventListener('click', async () => {
-        const gameKey = item.querySelector('select').value;
+        const gameKey = item.querySelector('.mp-game-sel').value;
+        const orderMode = item.querySelector('.mp-order-sel').value;
         const g = MULTI_GAMES.find((x) => x.key === gameKey);
         if (!g) return;
         invBtn.disabled = true;
         msgEl.className = 'mp-msg';
         msgEl.textContent = '초대 방 생성 중...';
         try {
-          const { roomId } = await createRoomAndInvite(myProfile, otherUid, g.key, g.title, g.href, g.initState());
+          const { roomId } = await createRoomAndInvite(myProfile, otherUid, g.key, g.title, g.href, g.initState(), orderMode);
           window.location.href = `${g.href}?room=${roomId}`;
         } catch (err) {
           msgEl.className = 'mp-msg';
