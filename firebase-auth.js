@@ -1,0 +1,266 @@
+/**
+ * Firebase Auth + Firestore 멀티플레이 공통 서비스
+ * 아이디+비밀번호 영구 계정, 친구 코드, 친구 관계, 초대장, 실시간 방
+ */
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import {
+  browserLocalPersistence,
+  createUserWithEmailAndPassword,
+  getAuth,
+  onAuthStateChanged,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  increment,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+import { firebaseConfig } from './firebase-config.js';
+
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+
+// 브라우저 영구 세션 유지 (자동 로그인)
+setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+const SAVED_ID_KEY = 'mathgames_saved_username';
+const profileCache = new Map();
+
+export function toSyntheticEmail(username) {
+  return `${username.trim().toLowerCase()}@mathgames.local`;
+}
+
+export function normalizeUsername(raw) {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+}
+
+export function getSavedUsername() {
+  try { return localStorage.getItem(SAVED_ID_KEY) || ''; } catch { return ''; }
+}
+
+export function setSavedUsername(username, remember) {
+  try {
+    if (remember && username) localStorage.setItem(SAVED_ID_KEY, username);
+    else localStorage.removeItem(SAVED_ID_KEY);
+  } catch {}
+}
+
+function makeFriendCode(username) {
+  const clean = username.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const prefix = (clean || 'PLAY').slice(0, 4);
+  const num = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+  return `${prefix}#${num}`;
+}
+
+export function watchAuth(cb) {
+  return onAuthStateChanged(auth, cb);
+}
+
+export async function getUserProfile(uid, force = false) {
+  if (!uid) return null;
+  if (!force && profileCache.has(uid)) return profileCache.get(uid);
+  const snap = await getDoc(doc(db, 'users', uid));
+  if (!snap.exists()) return null;
+  const data = { id: snap.id, ...snap.data() };
+  profileCache.set(uid, data);
+  return data;
+}
+
+export async function registerAccount(rawUsername, password, rawNickname) {
+  const username = normalizeUsername(rawUsername);
+  if (username.length < 3 || username.length > 16) {
+    throw new Error('아이디는 영문/숫자/_ 3~16자');
+  }
+  if (!password || password.length < 6) {
+    throw new Error('비밀번호는 6자 이상');
+  }
+  const nickname = (rawNickname || '').trim() || username;
+
+  const cred = await createUserWithEmailAndPassword(auth, toSyntheticEmail(username), password);
+  const friendCode = makeFriendCode(username);
+  const profile = {
+    username,
+    nickname,
+    friendCode,
+    wins: 0,
+    losses: 0,
+    draws: 0,
+    online: true,
+    createdAt: serverTimestamp(),
+    lastSeen: serverTimestamp(),
+  };
+  await setDoc(doc(db, 'users', cred.user.uid), profile);
+  const full = { id: cred.user.uid, ...profile };
+  profileCache.set(cred.user.uid, full);
+  return full;
+}
+
+export async function loginAccount(rawUsername, password, remember) {
+  const username = normalizeUsername(rawUsername);
+  if (!username || !password) {
+    throw new Error('아이디와 비밀번호 입력');
+  }
+  const cred = await signInWithEmailAndPassword(auth, toSyntheticEmail(username), password);
+  setSavedUsername(username, remember);
+  await updateDoc(doc(db, 'users', cred.user.uid), {
+    online: true,
+    lastSeen: serverTimestamp(),
+  }).catch(() => {});
+  return getUserProfile(cred.user.uid, true);
+}
+
+export async function logoutAccount() {
+  const user = auth.currentUser;
+  if (user) {
+    await updateDoc(doc(db, 'users', user.uid), {
+      online: false,
+      lastSeen: serverTimestamp(),
+    }).catch(() => {});
+  }
+  await signOut(auth);
+}
+
+export function friendshipDocId(uidA, uidB) {
+  return uidA < uidB ? `${uidA}_${uidB}` : `${uidB}_${uidA}`;
+}
+
+export async function findUserByFriendCode(rawCode) {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return null;
+  const q = query(collection(db, 'users'), where('friendCode', '==', code));
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+  const d = snap.docs[0];
+  return { id: d.id, ...d.data() };
+}
+
+export async function sendFriendRequest(myUid, targetUid) {
+  if (myUid === targetUid) throw new Error('본인 추가 불가');
+  const id = friendshipDocId(myUid, targetUid);
+  const ref = doc(db, 'friendships', id);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    const st = existing.data().status;
+    throw new Error(st === 'accepted' ? '이미 친구 상태' : '이미 요청 존재');
+  }
+  await setDoc(ref, {
+    requesterId: myUid,
+    addresseeId: targetUid,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function acceptFriendRequest(docId) {
+  await updateDoc(doc(db, 'friendships', docId), { status: 'accepted' });
+}
+
+export async function removeFriendship(docId) {
+  await deleteDoc(doc(db, 'friendships', docId));
+}
+
+export function subscribeFriendships(myUid, cb) {
+  const qReq = query(collection(db, 'friendships'), where('requesterId', '==', myUid));
+  const qAdd = query(collection(db, 'friendships'), where('addresseeId', '==', myUid));
+  const map = new Map();
+  let reqDocs = [];
+  let addDocs = [];
+
+  function emit() {
+    map.clear();
+    for (const d of reqDocs) map.set(d.id, { id: d.id, ...d.data() });
+    for (const d of addDocs) map.set(d.id, { id: d.id, ...d.data() });
+    cb(Array.from(map.values()));
+  }
+
+  const unsub1 = onSnapshot(qReq, (snap) => { reqDocs = snap.docs; emit(); });
+  const unsub2 = onSnapshot(qAdd, (snap) => { addDocs = snap.docs; emit(); });
+  return () => { unsub1(); unsub2(); };
+}
+
+// 멀티플레이 방 생성 및 초대 발송
+export async function createRoomAndInvite(myProfile, friendUid, gameKey, gameTitle, href, initialState) {
+  const roomRef = await addDoc(collection(db, 'rooms'), {
+    gameKey,
+    p1Id: myProfile.id,
+    p2Id: friendUid,
+    p1Name: myProfile.nickname || myProfile.username,
+    p2Name: '',
+    state: initialState,
+    turnId: myProfile.id,
+    winnerId: null,
+    status: 'playing',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  const inviteRef = await addDoc(collection(db, 'invites'), {
+    fromId: myProfile.id,
+    fromName: myProfile.nickname || myProfile.username,
+    toId: friendUid,
+    gameKey,
+    gameTitle,
+    href,
+    roomId: roomRef.id,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+
+  return { roomId: roomRef.id, inviteId: inviteRef.id };
+}
+
+export function subscribeIncomingInvites(myUid, cb) {
+  const q = query(
+    collection(db, 'invites'),
+    where('toId', '==', myUid),
+    where('status', '==', 'pending')
+  );
+  return onSnapshot(q, (snap) => {
+    cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  });
+}
+
+export async function respondInvite(inviteId, accept) {
+  await updateDoc(doc(db, 'invites', inviteId), {
+    status: accept ? 'accepted' : 'declined',
+  });
+}
+
+export function subscribeRoom(roomId, cb) {
+  return onSnapshot(doc(db, 'rooms', roomId), (snap) => {
+    if (!snap.exists()) {
+      cb(null);
+      return;
+    }
+    cb({ id: snap.id, ...snap.data() });
+  });
+}
+
+export async function updateRoom(roomId, patch) {
+  await updateDoc(doc(db, 'rooms', roomId), {
+    ...patch,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function recordMatchResult(uid, result) {
+  if (!uid) return;
+  const field = result === 'win' ? 'wins' : result === 'loss' ? 'losses' : 'draws';
+  await updateDoc(doc(db, 'users', uid), {
+    [field]: increment(1),
+  }).catch(() => {});
+}

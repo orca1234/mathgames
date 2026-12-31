@@ -1,0 +1,407 @@
+/**
+ * 허브 상단 로그인 · 친구 · 실시간 초대 팝업 UI 컨트롤러
+ */
+import {
+  acceptFriendRequest,
+  createRoomAndInvite,
+  findUserByFriendCode,
+  getSavedUsername,
+  getUserProfile,
+  loginAccount,
+  logoutAccount,
+  registerAccount,
+  removeFriendship,
+  respondInvite,
+  sendFriendRequest,
+  subscribeFriendships,
+  subscribeIncomingInvites,
+  watchAuth,
+} from './firebase-auth.js?v=1';
+
+// 현재 실시간 멀티플레이 시범 지원 게임 목록
+const MULTI_GAMES = [
+  {
+    key: 'tictactoe',
+    title: '틱택토 (3x3)',
+    href: 'spatial/tictactoe/index.html',
+    initState: () => ({
+      mode: 'nxn',
+      gridN: 3,
+      winK: 3,
+      board: [['', '', ''], ['', '', ''], ['', '', '']],
+      moveCount: 0,
+      winLine: null,
+    }),
+  },
+];
+
+let currentUser = null;
+let myProfile = null;
+let friendships = [];
+let unsubFriends = null;
+let unsubInvites = null;
+
+function createBar() {
+  let bar = document.getElementById('mp-bar');
+  if (bar) return bar;
+  bar = document.createElement('div');
+  bar.id = 'mp-bar';
+  bar.className = 'mp-bar';
+  document.body.appendChild(bar);
+  return bar;
+}
+
+function renderBar() {
+  const bar = createBar();
+  bar.innerHTML = '';
+
+  if (!currentUser || !myProfile) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mp-pill-btn primary';
+    btn.textContent = '로그인 / 가입';
+    btn.addEventListener('click', openAuthModal);
+    bar.appendChild(btn);
+    return;
+  }
+
+  const pendingCount = friendships.filter(
+    (f) => f.status === 'pending' && f.addresseeId === currentUser.uid
+  ).length;
+
+  const friendBtn = document.createElement('button');
+  friendBtn.type = 'button';
+  friendBtn.className = 'mp-pill-btn';
+  friendBtn.innerHTML = pendingCount > 0
+    ? `친구 <span class="mp-dot-badge">${pendingCount}</span>`
+    : '친구';
+  friendBtn.addEventListener('click', openFriendsModal);
+
+  const userBtn = document.createElement('button');
+  userBtn.type = 'button';
+  userBtn.className = 'mp-pill-btn primary';
+  userBtn.textContent = myProfile.nickname || myProfile.username;
+  userBtn.title = myProfile.friendCode;
+  userBtn.addEventListener('click', openFriendsModal);
+
+  const outBtn = document.createElement('button');
+  outBtn.type = 'button';
+  outBtn.className = 'mp-pill-btn';
+  outBtn.textContent = '로그아웃';
+  outBtn.addEventListener('click', async () => {
+    await logoutAccount();
+  });
+
+  bar.appendChild(friendBtn);
+  bar.appendChild(userBtn);
+  bar.appendChild(outBtn);
+}
+
+function closeModals() {
+  document.querySelectorAll('.mp-backdrop').forEach((el) => el.remove());
+}
+
+function openAuthModal() {
+  closeModals();
+  const savedId = getSavedUsername();
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'mp-backdrop';
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) closeModals();
+  });
+
+  backdrop.innerHTML = `
+    <div class="mp-modal" role="dialog" aria-label="로그인 및 회원가입">
+      <div class="mp-modal-head">
+        <h3>계정 로그인</h3>
+        <button type="button" class="mp-close-btn" id="mp-close">닫기</button>
+      </div>
+      <div class="mp-tabs">
+        <button type="button" class="mp-tab active" data-tab="login">로그인</button>
+        <button type="button" class="mp-tab" data-tab="signup">회원가입</button>
+      </div>
+      <form class="mp-form" id="mp-auth-form">
+        <div class="mp-field">
+          <label for="mp-id">아이디 (영문·숫자·_ 3~16자)</label>
+          <input id="mp-id" class="mp-input" type="text" autocomplete="username" value="${savedId}" required />
+        </div>
+        <div class="mp-field" id="mp-nick-wrap" style="display:none;">
+          <label for="mp-nick">닉네임 (표시 이름)</label>
+          <input id="mp-nick" class="mp-input" type="text" maxlength="16" placeholder="비워두면 아이디 사용" />
+        </div>
+        <div class="mp-field">
+          <label for="mp-pw">비밀번호 (6자 이상)</label>
+          <input id="mp-pw" class="mp-input" type="password" autocomplete="current-password" required />
+        </div>
+        <label class="mp-check-row" id="mp-rem-wrap">
+          <input type="checkbox" id="mp-remember" ${savedId ? 'checked' : ''} />
+          아이디 기억
+        </label>
+        <div class="mp-msg" id="mp-auth-msg"></div>
+        <button type="submit" class="mp-submit-btn" id="mp-auth-submit">로그인</button>
+      </form>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+
+  let tab = 'login';
+  const nickWrap = backdrop.querySelector('#mp-nick-wrap');
+  const remWrap = backdrop.querySelector('#mp-rem-wrap');
+  const submitBtn = backdrop.querySelector('#mp-auth-submit');
+  const msgEl = backdrop.querySelector('#mp-auth-msg');
+
+  backdrop.querySelector('#mp-close').addEventListener('click', closeModals);
+  backdrop.querySelectorAll('.mp-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tab = btn.dataset.tab;
+      backdrop.querySelectorAll('.mp-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      nickWrap.style.display = tab === 'signup' ? 'flex' : 'none';
+      remWrap.style.display = tab === 'login' ? 'flex' : 'none';
+      submitBtn.textContent = tab === 'login' ? '로그인' : '가입하기';
+      msgEl.textContent = '';
+    });
+  });
+
+  backdrop.querySelector('#mp-auth-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const idVal = backdrop.querySelector('#mp-id').value;
+    const pwVal = backdrop.querySelector('#mp-pw').value;
+    const nickVal = backdrop.querySelector('#mp-nick').value;
+    const rem = backdrop.querySelector('#mp-remember').checked;
+
+    submitBtn.disabled = true;
+    msgEl.className = 'mp-msg';
+    msgEl.textContent = '처리 중...';
+
+    try {
+      if (tab === 'login') {
+        await loginAccount(idVal, pwVal, rem);
+      } else {
+        await registerAccount(idVal, pwVal, nickVal);
+      }
+      closeModals();
+    } catch (err) {
+      msgEl.textContent = translateAuthError(err);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+}
+
+function translateAuthError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/email-already-in-use') return '이미 존재하는 아이디';
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return '아이디 또는 비밀번호 불일치';
+  }
+  if (code === 'auth/weak-password') return '비밀번호 6자 이상 필요';
+  if (code === 'auth/invalid-api-key') return 'Firebase API 키 확인 필요';
+  return err?.message || '오류 발생';
+}
+
+async function openFriendsModal() {
+  if (!currentUser || !myProfile) {
+    openAuthModal();
+    return;
+  }
+  closeModals();
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'mp-backdrop';
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) closeModals();
+  });
+
+  backdrop.innerHTML = `
+    <div class="mp-modal" role="dialog" aria-label="친구 관리 및 게임 초대">
+      <div class="mp-modal-head">
+        <h3>친구 목록</h3>
+        <button type="button" class="mp-close-btn" id="mp-close">닫기</button>
+      </div>
+
+      <div class="mp-code-card">
+        <div>
+          <div class="mp-section-title">내 친구 코드</div>
+          <strong>${myProfile.friendCode}</strong>
+        </div>
+        <button type="button" class="mp-btn-sm" id="mp-copy-code">복사</button>
+      </div>
+
+      <div class="mp-section">
+        <span class="mp-section-title">친구 코드로 추가</span>
+        <div class="mp-row-inline">
+          <input id="mp-search-code" class="mp-input" type="text" placeholder="예: ORCA#4821" />
+          <button type="button" class="mp-btn-sm primary" id="mp-add-friend">요청</button>
+        </div>
+        <div class="mp-msg" id="mp-friend-msg"></div>
+      </div>
+
+      <div class="mp-section">
+        <span class="mp-section-title">받은 친구 요청</span>
+        <div class="mp-friend-list" id="mp-pending-list"></div>
+      </div>
+
+      <div class="mp-section">
+        <span class="mp-section-title">내 친구 (게임 초대)</span>
+        <div class="mp-friend-list" id="mp-accepted-list"></div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+  backdrop.querySelector('#mp-close').addEventListener('click', closeModals);
+
+  const msgEl = backdrop.querySelector('#mp-friend-msg');
+  backdrop.querySelector('#mp-copy-code').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(myProfile.friendCode);
+      msgEl.className = 'mp-msg ok';
+      msgEl.textContent = '친구 코드 복사 완료';
+    } catch {
+      msgEl.textContent = '복사 실패';
+    }
+  });
+
+  backdrop.querySelector('#mp-add-friend').addEventListener('click', async () => {
+    const code = backdrop.querySelector('#mp-search-code').value;
+    msgEl.className = 'mp-msg';
+    msgEl.textContent = '검색 중...';
+    try {
+      const target = await findUserByFriendCode(code);
+      if (!target) {
+        msgEl.textContent = '해당 코드 유저 없음';
+        return;
+      }
+      await sendFriendRequest(currentUser.uid, target.id);
+      msgEl.className = 'mp-msg ok';
+      msgEl.textContent = `${target.nickname}님께 요청 전송 완료`;
+      backdrop.querySelector('#mp-search-code').value = '';
+    } catch (err) {
+      msgEl.textContent = err?.message || '요청 실패';
+    }
+  });
+
+  const pendingList = backdrop.querySelector('#mp-pending-list');
+  const acceptedList = backdrop.querySelector('#mp-accepted-list');
+
+  const pending = friendships.filter((f) => f.status === 'pending' && f.addresseeId === currentUser.uid);
+  const accepted = friendships.filter((f) => f.status === 'accepted');
+
+  if (pending.length === 0) {
+    pendingList.innerHTML = '<div class="mp-friend-sub">받은 요청 없음</div>';
+  } else {
+    for (const f of pending) {
+      const prof = await getUserProfile(f.requesterId);
+      const item = document.createElement('div');
+      item.className = 'mp-friend-item';
+      item.innerHTML = `
+        <div class="mp-friend-info">
+          <span>${prof?.nickname || '알 수 없음'}</span>
+          <span class="mp-friend-sub">${prof?.friendCode || ''}</span>
+        </div>
+        <div class="mp-row-inline">
+          <button type="button" class="mp-btn-sm primary">수락</button>
+          <button type="button" class="mp-btn-sm danger">거절</button>
+        </div>
+      `;
+      const [accBtn, decBtn] = item.querySelectorAll('button');
+      accBtn.addEventListener('click', async () => {
+        await acceptFriendRequest(f.id);
+        openFriendsModal();
+      });
+      decBtn.addEventListener('click', async () => {
+        await removeFriendship(f.id);
+        openFriendsModal();
+      });
+      pendingList.appendChild(item);
+    }
+  }
+
+  if (accepted.length === 0) {
+    acceptedList.innerHTML = '<div class="mp-friend-sub">등록된 친구 없음</div>';
+  } else {
+    for (const f of accepted) {
+      const otherUid = f.requesterId === currentUser.uid ? f.addresseeId : f.requesterId;
+      const prof = await getUserProfile(otherUid, true);
+      const item = document.createElement('div');
+      item.className = 'mp-friend-item';
+      const options = MULTI_GAMES.map((g) => `<option value="${g.key}">${g.title}</option>`).join('');
+      item.innerHTML = `
+        <div class="mp-friend-info">
+          <span>${prof?.nickname || '친구'} <span class="${prof?.online ? 'mp-online' : 'mp-friend-sub'}">${prof?.online ? '● 온라인' : '○ 오프라인'}</span></span>
+          <span class="mp-friend-sub">${prof?.friendCode || ''} · ${prof?.wins || 0}승 ${prof?.losses || 0}패</span>
+        </div>
+        <div class="mp-row-inline">
+          <select class="mp-select" aria-label="초대 게임 선택">${options}</select>
+          <button type="button" class="mp-btn-sm primary">초대</button>
+        </div>
+      `;
+      item.querySelector('button').addEventListener('click', async () => {
+        const gameKey = item.querySelector('select').value;
+        const g = MULTI_GAMES.find((x) => x.key === gameKey);
+        if (!g) return;
+        const { roomId } = await createRoomAndInvite(myProfile, otherUid, g.key, g.title, g.href, g.initState());
+        window.location.href = `${g.href}?room=${roomId}`;
+      });
+      acceptedList.appendChild(item);
+    }
+  }
+}
+
+function showInviteToast(invite) {
+  let toast = document.getElementById(`invite-${invite.id}`);
+  if (toast) return;
+
+  toast = document.createElement('div');
+  toast.id = `invite-${invite.id}`;
+  toast.className = 'mp-toast';
+  toast.innerHTML = `
+    <div><strong>${invite.fromName}</strong>님의 <strong>${invite.gameTitle}</strong> 초대</div>
+    <div class="mp-row-inline">
+      <button type="button" class="mp-btn-sm primary">수락 입장</button>
+      <button type="button" class="mp-btn-sm danger">거절</button>
+    </div>
+  `;
+  const [accBtn, decBtn] = toast.querySelectorAll('button');
+  accBtn.addEventListener('click', async () => {
+    await respondInvite(invite.id, true);
+    toast.remove();
+    window.location.href = `${invite.href}?room=${invite.roomId}`;
+  });
+  decBtn.addEventListener('click', async () => {
+    await respondInvite(invite.id, false);
+    toast.remove();
+  });
+  document.body.appendChild(toast);
+}
+
+watchAuth(async (user) => {
+  if (unsubFriends) { unsubFriends(); unsubFriends = null; }
+  if (unsubInvites) { unsubInvites(); unsubInvites = null; }
+  currentUser = user;
+  friendships = [];
+
+  if (!user) {
+    myProfile = null;
+    renderBar();
+    return;
+  }
+
+  myProfile = await getUserProfile(user.uid, true);
+  renderBar();
+
+  unsubFriends = subscribeFriendships(user.uid, (list) => {
+    friendships = list;
+    renderBar();
+  });
+
+  unsubInvites = subscribeIncomingInvites(user.uid, (invites) => {
+    document.querySelectorAll('.mp-toast').forEach((el) => {
+      const id = el.id.replace('invite-', '');
+      if (!invites.some((iv) => iv.id === id)) el.remove();
+    });
+    invites.forEach(showInviteToast);
+  });
+});

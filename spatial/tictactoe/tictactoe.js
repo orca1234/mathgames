@@ -10,6 +10,13 @@ import {
   getWinLength,
   isBoardFull,
 } from './ai.js?v=5';
+import {
+  getUserProfile,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=1';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 450;
@@ -67,6 +74,26 @@ let miniBoards = []; // [3][3][3][3]
 let miniWinners = []; // [3][3] -> null | 'X' | 'O' | 'D'
 let bigWinLine = null;
 
+// 멀티플레이 상태 (?room=ID)
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedRoomId = null;
+
+function isMultiplayer() {
+  return Boolean(urlRoomId);
+}
+
+function isMyMpTurn() {
+  return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.turnId === mpUser.uid);
+}
+
+function myMpMark() {
+  if (!mpRoom || !mpUser) return PLAYER_MARK;
+  return mpRoom.p1Id === mpUser.uid ? 'X' : 'O';
+}
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -89,6 +116,19 @@ function clearAiTimer() {
 }
 
 function startNewGame() {
+  if (isMultiplayer()) {
+    if (!mpRoom || !mpUser) return;
+    const empty = [['', '', ''], ['', '', ''], ['', '', '']];
+    updateRoom(urlRoomId, {
+      state: { mode: 'nxn', gridN: 3, winK: 3, board: empty, moveCount: 0, winLine: null },
+      turnId: mpRoom.p1Id,
+      winnerId: null,
+      status: 'playing',
+    });
+    mpRecordedRoomId = null;
+    return;
+  }
+
   clearAiTimer();
   currentTurn = turnOrderPref === 'random' ? (Math.random() < 0.5 ? 'player' : 'ai') : turnOrderPref;
   moveCount = 0;
@@ -189,7 +229,38 @@ function drawMark(mark, cx, cy, size, strokeWidth, opacity = 1) {
 }
 
 // N x N 플레이
-function handleNxNMove(r, c, owner) {
+async function handleNxNMove(r, c, owner) {
+  if (isMultiplayer()) {
+    if (!isMyMpTurn() || gameOver) return;
+    if (nxnBoard[r][c]) return;
+
+    const myMark = myMpMark();
+    const nextBoard = nxnBoard.map((row) => row.slice());
+    nextBoard[r][c] = myMark;
+    const nextMoves = moveCount + 1;
+
+    const win = checkLineWinner(nextBoard, 3, 3);
+    const full = isBoardFull(nextBoard, 3);
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+
+    const serialized = nextBoard.map((row) => row.map((v) => v || ''));
+    const patch = {
+      state: {
+        mode: 'nxn',
+        gridN: 3,
+        winK: 3,
+        board: serialized,
+        moveCount: nextMoves,
+        winLine: win ? win.line : null,
+      },
+      turnId: win || full ? null : oppId,
+      winnerId: win ? mpUser.uid : full ? 'DRAW' : null,
+      status: win || full ? 'finished' : 'playing',
+    };
+    await updateRoom(urlRoomId, patch);
+    return;
+  }
+
   if (gameOver || owner !== currentTurn) return;
   if (nxnBoard[r][c]) return;
 
@@ -320,7 +391,7 @@ function renderNxN() {
       if (val) {
         boardSvg.appendChild(drawMark(val, cx, cy, step, strokeW));
       } else {
-        const canClick = !gameOver && currentTurn === 'player';
+        const canClick = isMultiplayer() ? (isMyMpTurn() && !gameOver) : (!gameOver && currentTurn === 'player');
         const hit = createSvgEl('rect', {
           x: BOARD_PAD + c * step,
           y: BOARD_PAD + r * step,
@@ -517,5 +588,75 @@ tabRules.addEventListener('click', () => switchTab('rules'));
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-// 초기 시작
-startNewGame();
+// 초기 시작 (멀티플레이 방 파라미터 감지)
+function initMultiplayerRoom() {
+  mode = 'nxn';
+  gridN = 3;
+  winK = 3;
+  orderGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  btnModeUltimate.classList.add('hidden');
+  inputN.disabled = true;
+  statusText.textContent = '로그인 상태 확인 중...';
+
+  watchAuth(async (user) => {
+    if (!user) {
+      statusText.textContent = '친구 대전은 허브에서 로그인 후 입장 필요';
+      return;
+    }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, async (room) => {
+      if (!room) {
+        statusText.textContent = '존재하지 않는 대전 방';
+        return;
+      }
+      mpRoom = room;
+      if (room.p2Id === user.uid && !room.p2Name && prof) {
+        updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      }
+
+      const st = room.state || {};
+      const b = st.board || [['', '', ''], ['', '', ''], ['', '', '']];
+      nxnBoard = b.map((row) => row.map((v) => v || null));
+      moveCount = st.moveCount || 0;
+      winLine = st.winLine || null;
+      gameOver = room.status === 'finished';
+
+      hudMode.textContent = '친구 대전 3x3';
+      hudGoal.textContent = `내 말: ${myMpMark()}`;
+      hudMoves.textContent = `${moveCount}수`;
+
+      if (gameOver) {
+        const title = room.winnerId === 'DRAW'
+          ? '무승부'
+          : room.winnerId === user.uid
+            ? '승리'
+            : '패배';
+        showResult(title, `${room.p1Name || 'P1'}(X) vs ${room.p2Name || 'P2'}(O)`);
+        if (mpRecordedRoomId !== `${urlRoomId}_${moveCount}`) {
+          mpRecordedRoomId = `${urlRoomId}_${moveCount}`;
+          const resKey = room.winnerId === 'DRAW' ? 'draw' : room.winnerId === user.uid ? 'win' : 'loss';
+          recordMatchResult(user.uid, resKey);
+        }
+      } else {
+        resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        hudTurn.textContent = myTurn ? `내 차례 (${myMpMark()})` : `${oppName} 차례`;
+        statusText.textContent = myTurn
+          ? `내 차례 · 빈 칸 클릭하여 ${myMpMark()} 배치`
+          : `${oppName} 선택 대기 중...`;
+        renderBoard();
+      }
+    });
+  });
+}
+
+if (isMultiplayer()) {
+  initMultiplayerRoom();
+} else {
+  startNewGame();
+}
