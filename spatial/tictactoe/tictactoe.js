@@ -5,12 +5,11 @@
 
 import {
   checkLineWinner,
-  chooseGravityUltimateMove,
   chooseNxNMove,
-  getGravityDropRow,
+  chooseUltimateMove,
   getWinLength,
   isBoardFull,
-} from './ai.js?v=4';
+} from './ai.js?v=5';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 450;
@@ -67,8 +66,6 @@ let winLine = null; // [{ r, c }, ...]
 let miniBoards = []; // [3][3][3][3]
 let miniWinners = []; // [3][3] -> null | 'X' | 'O' | 'D'
 let bigWinLine = null;
-let forcedBoard = null; // { br, bc } | null (중력 궁극 전용)
-let lastDrop = null; // { br, bc, cr, cc } | null
 
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
@@ -98,8 +95,6 @@ function startNewGame() {
   gameOver = false;
   winLine = null;
   bigWinLine = null;
-  forcedBoard = null;
-  lastDrop = null;
 
   if (mode === 'nxn') {
     gridN = clampN(inputN.value);
@@ -131,7 +126,7 @@ function startNewGame() {
         if (move) handleNxNMove(move.r, move.c, 'ai');
       } else {
         const cleanBig = miniWinners.map((row) => row.map((v) => (v === 'X' || v === 'O' ? v : null)));
-        const move = chooseGravityUltimateMove(miniBoards, cleanBig, forcedBoard, AI_MARK, PLAYER_MARK, aiDifficulty);
+        const move = chooseUltimateMove(miniBoards, cleanBig, AI_MARK, PLAYER_MARK, aiDifficulty);
         if (move) handleUltimateMove(move.br, move.bc, move.cr, move.cc, 'ai');
       }
     }, 300);
@@ -140,7 +135,7 @@ function startNewGame() {
     statusText.textContent =
       mode === 'nxn'
         ? `${prefix}빈 칸 클릭 배치 (X 파랑 / O 빨강)`
-        : `${prefix}파란 강조 칸 클릭 낙하 (상대 보드 지정)`;
+        : `${prefix}81칸 중 원하는 빈 칸 클릭 배치`;
   }
 }
 
@@ -150,7 +145,7 @@ function updateHud() {
     hudGoal.textContent = `${winK}목 연속`;
   } else {
     hudMode.textContent = '궁극 3 x 3';
-    hudGoal.textContent = '낙하 · 상대 지정';
+    hudGoal.textContent = '큰 3개 연속';
   }
   hudMoves.textContent = `${moveCount}수`;
 
@@ -228,18 +223,14 @@ function handleNxNMove(r, c, owner) {
   }
 }
 
-// 궁극 틱택토 플레이 (중력 낙하 + 상대 보드 지정)
+// 궁극 틱택토 플레이 (81칸 자유 배치)
 function handleUltimateMove(br, bc, cr, cc, owner) {
   if (gameOver || owner !== currentTurn) return;
   if (miniWinners[br][bc]) return;
-  if (forcedBoard && (forcedBoard.br !== br || forcedBoard.bc !== bc)) return;
-
-  const targetRow = getGravityDropRow(miniBoards[br][bc], cc);
-  if (targetRow < 0) return;
+  if (miniBoards[br][bc][cr][cc]) return;
 
   const mark = owner === 'player' ? PLAYER_MARK : AI_MARK;
-  miniBoards[br][bc][targetRow][cc] = mark;
-  lastDrop = { br, bc, cr: targetRow, cc };
+  miniBoards[br][bc][cr][cc] = mark;
   moveCount++;
 
   const miniRes = checkLineWinner(miniBoards[br][bc], 3, 3);
@@ -247,13 +238,6 @@ function handleUltimateMove(br, bc, cr, cc, owner) {
     miniWinners[br][bc] = miniRes.winner;
   } else if (isBoardFull(miniBoards[br][bc], 3)) {
     miniWinners[br][bc] = 'D';
-  }
-
-  // 방금 착지한 (targetRow, cc) 위치로 상대 보드 지정
-  if (miniWinners[targetRow][cc] || isBoardFull(miniBoards[targetRow][cc], 3)) {
-    forcedBoard = null;
-  } else {
-    forcedBoard = { br: targetRow, bc: cc };
   }
 
   // 큰 보드 승패 판정 (D 제외)
@@ -289,13 +273,11 @@ function handleUltimateMove(br, bc, cr, cc, owner) {
     statusText.textContent = 'AI 선택 중';
     aiTimer = setTimeout(() => {
       aiTimer = null;
-      const move = chooseGravityUltimateMove(miniBoards, cleanBig, forcedBoard, AI_MARK, PLAYER_MARK, aiDifficulty);
+      const move = chooseUltimateMove(miniBoards, cleanBig, AI_MARK, PLAYER_MARK, aiDifficulty);
       if (move) handleUltimateMove(move.br, move.bc, move.cr, move.cc, 'ai');
-    }, 320);
+    }, 300);
   } else {
-    statusText.textContent = forcedBoard
-      ? '파란 강조 칸 클릭 낙하'
-      : '자유 턴 · 원하는 강조 칸 클릭 낙하';
+    statusText.textContent = '81칸 중 원하는 빈 칸 클릭 배치';
   }
 }
 
@@ -405,41 +387,6 @@ function renderUltimate() {
             fill: 'rgba(148, 163, 184, 0.14)',
           })
         );
-      } else if (!gameOver) {
-        const isAllowed = !forcedBoard || (forcedBoard.br === br && forcedBoard.bc === bc);
-        if (isAllowed && forcedBoard) {
-          boardSvg.appendChild(
-            createSvgEl('rect', {
-              x: bx + 2,
-              y: by + 2,
-              width: bigStep - 4,
-              height: bigStep - 4,
-              fill: currentTurn === 'player' ? 'rgba(2, 132, 199, 0.05)' : 'rgba(220, 38, 38, 0.05)',
-              stroke: currentTurn === 'player' ? '#0284c7' : '#dc2626',
-              'stroke-width': 2.2,
-              'pointer-events': 'none',
-            })
-          );
-        }
-        // 각 열의 가장 아래 빈 칸 강조 (책 이미지 연출)
-        if (isAllowed) {
-          for (let cc = 0; cc < 3; cc++) {
-            const dropR = getGravityDropRow(miniBoards[br][bc], cc);
-            if (dropR >= 0) {
-              boardSvg.appendChild(
-                createSvgEl('rect', {
-                  x: bx + cc * smallStep + 2,
-                  y: by + dropR * smallStep + 2,
-                  width: smallStep - 4,
-                  height: smallStep - 4,
-                  rx: 4,
-                  fill: currentTurn === 'player' ? 'rgba(2, 132, 199, 0.22)' : 'rgba(220, 38, 38, 0.22)',
-                  'pointer-events': 'none',
-                })
-              );
-            }
-          }
-        }
       }
 
       // 작은 격자 선
@@ -458,24 +405,9 @@ function renderUltimate() {
           const cx = bx + cc * smallStep + smallStep / 2;
           const cy = by + cr * smallStep + smallStep / 2;
           if (val) {
-            if (lastDrop && lastDrop.br === br && lastDrop.bc === bc && lastDrop.cr === cr && lastDrop.cc === cc && !winner) {
-              boardSvg.appendChild(
-                createSvgEl('rect', {
-                  x: bx + cc * smallStep + 2,
-                  y: by + cr * smallStep + 2,
-                  width: smallStep - 4,
-                  height: smallStep - 4,
-                  rx: 4,
-                  fill: 'rgba(250, 204, 21, 0.28)',
-                  'pointer-events': 'none',
-                })
-              );
-            }
             boardSvg.appendChild(drawMark(val, cx, cy, smallStep, 3.2, dim));
           } else if (!winner) {
-            const allowedBoard = !forcedBoard || (forcedBoard.br === br && forcedBoard.bc === bc);
-            const dropRow = getGravityDropRow(miniBoards[br][bc], cc);
-            const canClick = !gameOver && currentTurn === 'player' && allowedBoard && dropRow >= 0;
+            const canClick = !gameOver && currentTurn === 'player';
             const hit = createSvgEl('rect', {
               x: bx + cc * smallStep,
               y: by + cr * smallStep,
