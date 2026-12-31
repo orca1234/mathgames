@@ -264,3 +264,50 @@ export async function recordMatchResult(uid, result) {
     [field]: increment(1),
   }).catch(() => {});
 }
+
+// 관리자 판별 (아이디 또는 닉네임 jayden0122)
+export function isAdminProfile(profile) {
+  if (!profile) return false;
+  const u = (profile.username || '').toLowerCase();
+  const n = (profile.nickname || '').toLowerCase();
+  return u === 'jayden0122' || n === 'jayden0122';
+}
+
+// 전체 유저 실시간 구독 (관리자용)
+export function subscribeAllUsers(cb) {
+  return onSnapshot(collection(db, 'users'), (snap) => {
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    list.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0));
+    cb(list);
+  });
+}
+
+// 유저 전적 초기화 (관리자용)
+export async function resetUserStats(uid) {
+  await updateDoc(doc(db, 'users', uid), {
+    wins: 0,
+    losses: 0,
+    draws: 0,
+  });
+}
+
+// 사이트 전역 설정 (공지 배너 / 점검 모드)
+export function subscribeSiteSettings(cb) {
+  return onSnapshot(
+    doc(db, 'settings', 'site'),
+    (snap) => {
+      cb(snap.exists() ? snap.data() : { noticeEnabled: false, noticeText: '', maintenance: false, maintenanceText: '' });
+    },
+    () => {
+      cb({ noticeEnabled: false, noticeText: '', maintenance: false, maintenanceText: '' });
+    }
+  );
+}
+
+export async function saveSiteSettings(patch) {
+  await setDoc(
+    doc(db, 'settings', 'site'),
+    { ...patch, updatedAt: serverTimestamp() },
+    { merge: true }
+  );
+}

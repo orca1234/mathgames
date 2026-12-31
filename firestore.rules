@@ -3,11 +3,24 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isAdmin() {
+      return request.auth != null
+        && (request.auth.token.email == 'jayden0122@mathgames.local'
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.nickname == 'jayden0122');
+    }
+
     // 1. 유저 프로필 (아이디 / 닉네임 / 고유 친구 코드 / 전적)
     match /users/{uid} {
       allow read: if request.auth != null;
-      allow create, update: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid;
+      allow update: if request.auth != null && (request.auth.uid == uid || isAdmin());
       allow delete: if false;
+    }
+
+    // 사이트 공지 / 점검 설정 (전체 읽기 가능, 관리자만 수정)
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     // 2. 친구 관계

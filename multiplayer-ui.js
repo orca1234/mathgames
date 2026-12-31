@@ -7,16 +7,21 @@ import {
   findUserByFriendCode,
   getSavedUsername,
   getUserProfile,
+  isAdminProfile,
   loginAccount,
   logoutAccount,
   registerAccount,
   removeFriendship,
+  resetUserStats,
   respondInvite,
+  saveSiteSettings,
   sendFriendRequest,
+  subscribeAllUsers,
   subscribeFriendships,
   subscribeIncomingInvites,
+  subscribeSiteSettings,
   watchAuth,
-} from './firebase-auth.js?v=1';
+} from './firebase-auth.js?v=2';
 
 // 현재 실시간 멀티플레이 시범 지원 게임 목록
 const MULTI_GAMES = [
@@ -38,8 +43,12 @@ const MULTI_GAMES = [
 let currentUser = null;
 let myProfile = null;
 let friendships = [];
+let allUsers = [];
+let siteSettings = { noticeEnabled: false, noticeText: '', maintenance: false, maintenanceText: '' };
 let unsubFriends = null;
 let unsubInvites = null;
+let unsubUsers = null;
+let adminListRefresh = null;
 
 function createBar() {
   let bar = document.getElementById('mp-bar');
@@ -92,9 +101,167 @@ function renderBar() {
     await logoutAccount();
   });
 
+  if (isAdminProfile(myProfile)) {
+    const adminBtn = document.createElement('button');
+    adminBtn.type = 'button';
+    adminBtn.className = 'mp-pill-btn admin';
+    const onlineCnt = allUsers.filter((u) => u.online).length;
+    adminBtn.textContent = onlineCnt > 0 ? `관리자 (${onlineCnt})` : '관리자';
+    adminBtn.addEventListener('click', openAdminModal);
+    bar.appendChild(adminBtn);
+  }
+
   bar.appendChild(friendBtn);
   bar.appendChild(userBtn);
   bar.appendChild(outBtn);
+}
+
+function renderSiteBannerAndMaint() {
+  let banner = document.getElementById('mp-notice-banner');
+  if (siteSettings.noticeEnabled && siteSettings.noticeText) {
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'mp-notice-banner';
+      banner.className = 'mp-notice-banner';
+      document.body.appendChild(banner);
+    }
+    banner.textContent = siteSettings.noticeText;
+  } else if (banner) {
+    banner.remove();
+  }
+
+  let maint = document.getElementById('mp-maint-overlay');
+  const blocked = siteSettings.maintenance && !isAdminProfile(myProfile);
+  if (blocked) {
+    if (!maint) {
+      maint = document.createElement('div');
+      maint.id = 'mp-maint-overlay';
+      maint.className = 'mp-maint-overlay';
+      document.body.appendChild(maint);
+    }
+    maint.innerHTML = `
+      <div class="mp-maint-card">
+        <h3>사이트 점검 중</h3>
+        <p>${siteSettings.maintenanceText || '잠시 후 다시 이용해 주세요.'}</p>
+      </div>
+    `;
+  } else if (maint) {
+    maint.remove();
+  }
+}
+
+function openAdminModal() {
+  if (!isAdminProfile(myProfile)) return;
+  closeModals();
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'mp-backdrop';
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) {
+      adminListRefresh = null;
+      closeModals();
+    }
+  });
+
+  backdrop.innerHTML = `
+    <div class="mp-modal" role="dialog" aria-label="관리자 패널">
+      <div class="mp-modal-head">
+        <h3>관리자 패널</h3>
+        <button type="button" class="mp-close-btn" id="mp-close">닫기</button>
+      </div>
+
+      <div class="mp-stat-row">
+        <div class="mp-stat-box">
+          <span>현재 접속 중</span>
+          <strong id="adm-online-cnt">0명</strong>
+        </div>
+        <div class="mp-stat-box">
+          <span>전체 가입 유저</span>
+          <strong id="adm-total-cnt">0명</strong>
+        </div>
+      </div>
+
+      <div class="mp-section">
+        <span class="mp-section-title">사이트 공지 / 점검 설정</span>
+        <label class="mp-check-row">
+          <input type="checkbox" id="adm-notice-on" ${siteSettings.noticeEnabled ? 'checked' : ''} />
+          상단 공지 배너 표시
+        </label>
+        <input id="adm-notice-text" class="mp-input" type="text" placeholder="공지 내용 입력" value="${siteSettings.noticeText || ''}" />
+        <label class="mp-check-row">
+          <input type="checkbox" id="adm-maint-on" ${siteSettings.maintenance ? 'checked' : ''} />
+          점검 모드 켜기 (관리자 제외 차단)
+        </label>
+        <input id="adm-maint-text" class="mp-input" type="text" placeholder="점검 안내 문구" value="${siteSettings.maintenanceText || ''}" />
+        <div class="mp-msg" id="adm-msg"></div>
+        <button type="button" class="mp-submit-btn" id="adm-save-site">설정 저장</button>
+      </div>
+
+      <div class="mp-section">
+        <span class="mp-section-title">플레이어 목록 (실시간)</span>
+        <div class="mp-friend-list" id="adm-users-list"></div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+
+  backdrop.querySelector('#mp-close').addEventListener('click', () => {
+    adminListRefresh = null;
+    closeModals();
+  });
+
+  const msgEl = backdrop.querySelector('#adm-msg');
+  backdrop.querySelector('#adm-save-site').addEventListener('click', async () => {
+    msgEl.className = 'mp-msg';
+    msgEl.textContent = '저장 중...';
+    try {
+      await saveSiteSettings({
+        noticeEnabled: backdrop.querySelector('#adm-notice-on').checked,
+        noticeText: backdrop.querySelector('#adm-notice-text').value.trim(),
+        maintenance: backdrop.querySelector('#adm-maint-on').checked,
+        maintenanceText: backdrop.querySelector('#adm-maint-text').value.trim(),
+      });
+      msgEl.className = 'mp-msg ok';
+      msgEl.textContent = '설정 저장 완료';
+    } catch (err) {
+      msgEl.textContent = err?.message || '저장 실패 (규칙 확인)';
+    }
+  });
+
+  function renderAdminUsers() {
+    const onlineCnt = allUsers.filter((u) => u.online).length;
+    backdrop.querySelector('#adm-online-cnt').textContent = `${onlineCnt}명`;
+    backdrop.querySelector('#adm-total-cnt').textContent = `${allUsers.length}명`;
+
+    const listEl = backdrop.querySelector('#adm-users-list');
+    listEl.innerHTML = '';
+    for (const u of allUsers) {
+      const item = document.createElement('div');
+      item.className = 'mp-friend-item';
+      item.innerHTML = `
+        <div class="mp-friend-info">
+          <span>${u.nickname || u.username} <span class="${u.online ? 'mp-online' : 'mp-friend-sub'}">${u.online ? '● 접속 중' : '○ 오프라인'}</span></span>
+          <span class="mp-friend-sub">${u.username} · ${u.friendCode || ''} · ${u.wins || 0}승 ${u.losses || 0}패</span>
+        </div>
+        <button type="button" class="mp-btn-sm danger">전적 초기화</button>
+      `;
+      item.querySelector('button').addEventListener('click', async () => {
+        try {
+          await resetUserStats(u.id);
+          msgEl.className = 'mp-msg ok';
+          msgEl.textContent = `${u.nickname || u.username} 전적 초기화 완료`;
+        } catch (err) {
+          msgEl.className = 'mp-msg';
+          msgEl.textContent = err?.message || '초기화 실패';
+        }
+      });
+      listEl.appendChild(item);
+    }
+  }
+
+  adminListRefresh = renderAdminUsers;
+  renderAdminUsers();
 }
 
 function closeModals() {
@@ -377,20 +544,38 @@ function showInviteToast(invite) {
   document.body.appendChild(toast);
 }
 
+// 전체 방문자 공지/점검 설정 실시간 구독
+subscribeSiteSettings((settings) => {
+  siteSettings = settings;
+  renderSiteBannerAndMaint();
+});
+
 watchAuth(async (user) => {
   if (unsubFriends) { unsubFriends(); unsubFriends = null; }
   if (unsubInvites) { unsubInvites(); unsubInvites = null; }
+  if (unsubUsers) { unsubUsers(); unsubUsers = null; }
   currentUser = user;
   friendships = [];
+  allUsers = [];
 
   if (!user) {
     myProfile = null;
     renderBar();
+    renderSiteBannerAndMaint();
     return;
   }
 
   myProfile = await getUserProfile(user.uid, true);
   renderBar();
+  renderSiteBannerAndMaint();
+
+  if (isAdminProfile(myProfile)) {
+    unsubUsers = subscribeAllUsers((list) => {
+      allUsers = list;
+      renderBar();
+      if (adminListRefresh) adminListRefresh();
+    });
+  }
 
   unsubFriends = subscribeFriendships(user.uid, (list) => {
     friendships = list;
