@@ -2,7 +2,7 @@
  * Firebase 웹 앱 설정 (mathgames-28e39)
  */
 export const firebaseConfig = {
-  apiKey: 'AIzaSyBST05vtI469hy03Cnlttkqq3ipCVfMYkE',
+  apiKey: 'AIzaSyBSTO5vtI469hyO3Cnlttkqq3ipCVfMYkE',
   authDomain: 'mathgames-28e39.firebaseapp.com',
   projectId: 'mathgames-28e39',
   storageBucket: 'mathgames-28e39.firebasestorage.app',
