@@ -17,7 +17,7 @@
   function getSavedFont() {
     try {
       const val = localStorage.getItem(FONT_KEY);
-      if (val === 'gmarket' || val === 'pretendard' || val === 'jua' || val === 'system') return val;
+      if (val === 'gmarket' || val === 'pretendard' || val === 'malang' || val === 'system') return val;
     } catch {}
     return 'gmarket';
   }
@@ -123,7 +123,7 @@
     const fonts = [
       { key: 'gmarket', label: '지마켓 + 프리텐다드' },
       { key: 'pretendard', label: '프리텐다드 전체' },
-      { key: 'jua', label: '둥근체 (주아)' },
+      { key: 'malang', label: '한컴 말랑말랑' },
       { key: 'system', label: '시스템 기본' },
     ];
     const curFont = getSavedFont();
