@@ -198,17 +198,17 @@ a {
 /* 테마 전환 고정 바 */
 .theme-switcher {
   position: fixed;
-  right: 1rem;
-  bottom: 1rem;
+  right: 1.1rem;
+  bottom: 1.1rem;
   z-index: 9999;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
+  gap: 4px;
+  padding: 6px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #cbd5e1;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
   backdrop-filter: blur(8px);
 }
 
@@ -217,11 +217,12 @@ a {
   background: transparent;
   color: #475569;
   font-family: inherit;
-  font-size: 0.74rem;
+  font-size: 0.88rem;
   font-weight: 700;
-  padding: 0.32rem 0.68rem;
+  padding: 0.48rem 0.92rem;
   border-radius: 9999px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -765,27 +766,27 @@ a {
 
 .font-popover {
   position: fixed;
-  right: 1rem;
-  bottom: 3.7rem;
+  right: 1.1rem;
+  bottom: 4.5rem;
   z-index: 9999;
   background: #ffffff;
   border: 1.5px solid #cbd5e1;
-  border-radius: 12px;
-  padding: 6px;
+  border-radius: 14px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.2);
+  gap: 5px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
 }
 .font-popover.hidden { display: none !important; }
 .font-opt-btn {
   border: none;
   background: transparent;
   color: #334155;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 700;
-  padding: 0.45rem 0.8rem;
-  border-radius: 8px;
+  padding: 0.58rem 1rem;
+  border-radius: 9px;
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
