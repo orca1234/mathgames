@@ -252,16 +252,16 @@ function ensureMpPanels() {
   if (!mpJudgePanel) {
     mpJudgePanel = document.createElement('div');
     mpJudgePanel.className = 'hidden';
-    mpJudgePanel.style.cssText = 'width:100%;padding:0.85rem;border-radius:12px;border:2px solid #0284c7;background:rgba(2,132,199,0.08);display:flex;flex-direction:column;gap:0.6rem;align-items:center;';
+    mpJudgePanel.style.cssText = 'width:100%;padding:1.2rem 1rem;border-radius:14px;border:2.5px solid #0284c7;background:rgba(2,132,199,0.1);display:flex;flex-direction:column;gap:0.9rem;align-items:center;';
     mpJudgePanel.innerHTML = `
-      <div style="font-size:0.88rem;font-weight:800;" id="mm-judge-head">상대 추측 판정</div>
-      <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;justify-content:center;" id="mm-s-row">
-        <span style="font-size:0.78rem;font-weight:800;width:22px;">S</span>
+      <div style="font-size:1.12rem;font-weight:800;text-align:center;" id="mm-judge-head">상대 추측 판정</div>
+      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;justify-content:center;" id="mm-s-row">
+        <span style="font-size:1rem;font-weight:800;width:28px;text-align:center;">S</span>
       </div>
-      <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;justify-content:center;" id="mm-b-row">
-        <span style="font-size:0.78rem;font-weight:800;width:22px;">B</span>
+      <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;justify-content:center;" id="mm-b-row">
+        <span style="font-size:1rem;font-weight:800;width:28px;text-align:center;">B</span>
       </div>
-      <button type="button" class="nav-btn primary" id="mm-judge-send" style="width:100%;max-width:240px;">판정 전송</button>
+      <button type="button" class="nav-btn primary" id="mm-judge-send" style="width:100%;max-width:280px;padding:0.78rem 1rem;font-size:1rem;font-weight:800;border-radius:11px;">판정 전송</button>
     `;
     const sRow = mpJudgePanel.querySelector('#mm-s-row');
     const bRow = mpJudgePanel.querySelector('#mm-b-row');
@@ -269,6 +269,7 @@ function ensureMpPanels() {
       const sb = document.createElement('button');
       sb.type = 'button';
       sb.className = 'seg-btn';
+      sb.style.cssText = 'min-width:48px;height:46px;font-size:1.1rem;font-weight:800;border-radius:10px;';
       sb.dataset.s = String(i);
       sb.textContent = String(i);
       sb.addEventListener('click', () => {
@@ -281,6 +282,7 @@ function ensureMpPanels() {
       const bb = document.createElement('button');
       bb.type = 'button';
       bb.className = 'seg-btn';
+      bb.style.cssText = 'min-width:48px;height:46px;font-size:1.1rem;font-weight:800;border-radius:10px;';
       bb.dataset.b = String(i);
       bb.textContent = String(i);
       bb.addEventListener('click', () => {

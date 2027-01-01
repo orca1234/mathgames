@@ -106,9 +106,68 @@
     document.body.appendChild(bar);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mountSwitcher);
-  } else {
+  function mountRulesIntro() {
+    const panelRules = document.getElementById('panel-rules');
+    const sourceCard = panelRules ? panelRules.querySelector('.rules-card') : null;
+    if (!sourceCard || document.getElementById('rules-intro-overlay')) return;
+
+    const isMpRoom = new URLSearchParams(window.location.search).has('room');
+    const overlay = document.createElement('div');
+    overlay.id = 'rules-intro-overlay';
+    overlay.className = 'rules-intro-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', '게임 규칙 안내');
+
+    const card = document.createElement('div');
+    card.className = 'rules-intro-card';
+
+    const head = document.createElement('div');
+    head.className = 'rules-intro-head';
+    head.innerHTML = `
+      <div>
+        <span class="rules-intro-tag">게임 시작 전 규칙</span>
+        <h2 class="rules-intro-title">${document.querySelector('h1')?.textContent || '게임 규칙'}</h2>
+      </div>
+      <button type="button" class="rules-intro-skip" data-act="skip">건너뛰기</button>
+    `;
+
+    const body = document.createElement('div');
+    body.className = 'rules-intro-body';
+    const cloned = sourceCard.cloneNode(true);
+    // 중복 id 제거
+    cloned.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+    body.appendChild(cloned);
+
+    const foot = document.createElement('div');
+    foot.className = 'rules-intro-foot';
+    foot.innerHTML = `
+      <button type="button" class="rules-intro-btn ghost" data-act="skip">규칙 건너뛰기</button>
+      <button type="button" class="rules-intro-btn primary" data-act="start">${isMpRoom ? '확인 · 경기 설정으로' : '확인 · 게임 시작'}</button>
+    `;
+
+    const closeIntro = () => overlay.remove();
+    overlay.addEventListener('click', (e) => {
+      if (e.target.closest('[data-act="skip"]') || e.target.closest('[data-act="start"]')) {
+        closeIntro();
+      }
+    });
+
+    card.appendChild(head);
+    card.appendChild(body);
+    card.appendChild(foot);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+  }
+
+  function initDom() {
     mountSwitcher();
+    mountRulesIntro();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDom);
+  } else {
+    initDom();
   }
 })();

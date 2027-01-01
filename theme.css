@@ -519,3 +519,135 @@ a {
     bottom: 0.65rem;
   }
 }
+
+/* 게임 입장 시 규칙 안내 모달 (멀티 경기 설정 창 위에 표시) */
+.rules-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9960;
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.rules-intro-card {
+  width: min(640px, 100%);
+  max-height: min(86vh, 720px);
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 18px;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  color: #0f172a;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.35);
+}
+
+.rules-intro-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 0.75rem;
+}
+
+.rules-intro-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 0.16rem 0.55rem;
+  border-radius: 9999px;
+  margin-bottom: 0.25rem;
+}
+
+.rules-intro-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.rules-intro-skip {
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+  padding: 0.36rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rules-intro-body {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.rules-intro-body .rules-card {
+  box-shadow: none !important;
+  border: none !important;
+  padding: 0.2rem !important;
+  background: transparent !important;
+}
+
+.rules-intro-foot {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.rules-intro-btn {
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1.5px solid #cbd5e1;
+}
+
+.rules-intro-btn.ghost {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+.rules-intro-btn.primary {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.rules-intro-btn.primary:hover {
+  background: #0369a1;
+}
+
+:root[data-theme="dark"] .rules-intro-card {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .rules-intro-head,
+:root[data-theme="dark"] .rules-intro-foot {
+  border-color: #334155;
+}
+
+:root[data-theme="dark"] .rules-intro-skip,
+:root[data-theme="dark"] .rules-intro-btn.ghost {
+  background: #334155;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+
+:root[data-theme="dark"] .rules-intro-tag {
+  background: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
+}
