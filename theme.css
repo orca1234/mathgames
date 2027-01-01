@@ -828,7 +828,7 @@ a {
   position: relative;
   left: auto;
   bottom: auto;
-  z-index: 9998;
+  z-index: 1;
   box-shadow: none;
   flex-shrink: 0;
 }
