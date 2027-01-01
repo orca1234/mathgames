@@ -129,6 +129,61 @@ export function createMpLobby({
   let currentRoom = null;
   let currentUid = null;
   let autoStartedKey = null;
+  let clearedMyLeftKey = null;
+  let leaving = false;
+
+  // 상대 이탈 알림 오버레이
+  const leftOverlay = document.createElement('div');
+  leftOverlay.className = 'mp-lobby-overlay hidden';
+  leftOverlay.innerHTML = `
+    <div class="mp-lobby-card" role="dialog" aria-modal="true" aria-label="상대 이탈">
+      <div class="mp-lobby-head">
+        <div>
+          <h3 class="mp-lobby-title">상대가 나갔습니다</h3>
+          <div class="mp-lobby-sub">대전 종료 · 목록으로 이동 가능</div>
+        </div>
+        <span class="mp-lobby-badge">종료</span>
+      </div>
+      <div class="mp-lobby-actions" style="grid-template-columns: 1fr;">
+        <button type="button" class="mp-lobby-start" data-role="left-back-btn">목록으로 돌아가기</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(leftOverlay);
+
+  leftOverlay.querySelector('[data-role="left-back-btn"]').addEventListener('click', () => {
+    window.location.href = backHref || getCategoryBackHref();
+  });
+
+  async function markMeLeft() {
+    if (leaving || !currentRoom || !currentUid || !onUpdateSettings) return;
+    leaving = true;
+    const myField = currentRoom.p1Id === currentUid ? 'p1Left' : 'p2Left';
+    try {
+      await onUpdateSettings({ [myField]: true });
+    } catch {}
+  }
+
+  // 상단 '목록' 링크 클릭 시 이탈 신호 전송 후 이동
+  document.querySelectorAll('a.nav-btn[href*="index.html"]').forEach((link) => {
+    link.addEventListener('click', async (e) => {
+      if (!currentRoom || !currentUid) return;
+      e.preventDefault();
+      const target = link.getAttribute('href');
+      await markMeLeft();
+      window.location.href = target;
+    });
+  });
+
+  // 탭 닫기 / 새로고침 / 뒤로가기 시 이탈 신호 전송
+  window.addEventListener('pagehide', () => {
+    if (!leaving && currentRoom && currentUid && onUpdateSettings) {
+      const myField = currentRoom.p1Id === currentUid ? 'p1Left' : 'p2Left';
+      try {
+        onUpdateSettings({ [myField]: true });
+      } catch {}
+    }
+  });
 
   if (Array.isArray(sizes) && sizes.length > 0) {
     sizeGroup.classList.remove('hidden');
@@ -139,7 +194,8 @@ export function createMpLobby({
     sizeGroup.classList.add('hidden');
   }
 
-  backBtn.addEventListener('click', () => {
+  backBtn.addEventListener('click', async () => {
+    await markMeLeft();
     window.location.href = backHref || getCategoryBackHref();
   });
 
@@ -170,7 +226,34 @@ export function createMpLobby({
     currentRoom = room;
     currentUid = myUid;
 
-    if (!room || room.phase !== 'setup') {
+    if (!room) {
+      overlay.classList.add('hidden');
+      leftOverlay.classList.add('hidden');
+      autoStartedKey = null;
+      return;
+    }
+
+    const amP1 = room.p1Id === myUid;
+    const myLeft = amP1 ? Boolean(room.p1Left) : Boolean(room.p2Left);
+    const oppLeft = amP1 ? Boolean(room.p2Left) : Boolean(room.p1Left);
+
+    // 입장 직후 자신의 이탈 플래그가 남아있으면 해제 (새로고침 복구 포함)
+    if (myLeft && clearedMyLeftKey !== room.id && !leaving && onUpdateSettings) {
+      clearedMyLeftKey = room.id;
+      const myField = amP1 ? 'p1Left' : 'p2Left';
+      onUpdateSettings({ [myField]: false });
+    }
+
+    // 상대 이탈 감지 -> '상대가 나갔습니다' 창 즉시 표시
+    if (oppLeft) {
+      overlay.classList.add('hidden');
+      leftOverlay.classList.remove('hidden');
+      return;
+    } else {
+      leftOverlay.classList.add('hidden');
+    }
+
+    if (room.phase !== 'setup') {
       overlay.classList.add('hidden');
       autoStartedKey = null;
       return;
@@ -178,7 +261,6 @@ export function createMpLobby({
 
     overlay.classList.remove('hidden');
 
-    const amP1 = room.p1Id === myUid;
     const myVote = amP1 ? room.voteP1 : room.voteP2;
     const oppVote = amP1 ? room.voteP2 : room.voteP1;
     const myName = amP1 ? (room.p1Name || '나') : (room.p2Name || '나');
@@ -234,6 +316,7 @@ export function createMpLobby({
 
   function destroy() {
     overlay.remove();
+    leftOverlay.remove();
   }
 
   return { sync, destroy };

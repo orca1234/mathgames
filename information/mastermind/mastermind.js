@@ -10,7 +10,7 @@ import {
   updateRoom,
   watchAuth,
 } from '../../firebase-auth.js?v=4';
-import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=3';
 
 const BEST_KEY = 'mathgames_mastermind_best_v1';
 

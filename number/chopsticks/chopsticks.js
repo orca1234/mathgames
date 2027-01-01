@@ -16,7 +16,7 @@ import {
   updateRoom,
   watchAuth,
 } from '../../firebase-auth.js?v=4';
-import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=3';
 
 const HAND_LABELS = ['왼손', '오른손'];
 

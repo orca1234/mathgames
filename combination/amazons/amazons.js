@@ -17,7 +17,7 @@ import {
   updateRoom,
   watchAuth,
 } from '../../firebase-auth.js?v=4';
-import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=3';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PX = 432;
