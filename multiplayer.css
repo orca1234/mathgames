@@ -651,3 +651,44 @@
   border-color: #38bdf8;
   color: #ffffff;
 }
+
+.mp-lobby-player.voted {
+  border-color: #0284c7;
+  background: #f0f9ff;
+}
+.mp-lobby-player.voted .mp-lobby-role {
+  color: #0369a1;
+}
+.mp-lobby-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 0.45rem;
+}
+.mp-lobby-back {
+  padding: 0.68rem;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #e2e8f0;
+  color: #1e293b;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.mp-lobby-back:hover {
+  background: #cbd5e1;
+}
+:root[data-theme="dark"] .mp-lobby-player.voted {
+  background: rgba(14, 165, 233, 0.16);
+  border-color: #38bdf8;
+}
+:root[data-theme="dark"] .mp-lobby-player.voted .mp-lobby-role {
+  color: #7dd3fc;
+}
+:root[data-theme="dark"] .mp-lobby-back {
+  background: #334155;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+:root[data-theme="dark"] .mp-lobby-back:hover {
+  background: #475569;
+}

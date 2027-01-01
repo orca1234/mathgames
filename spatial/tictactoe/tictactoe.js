@@ -18,7 +18,7 @@ import {
   updateRoom,
   watchAuth,
 } from '../../firebase-auth.js?v=4';
-import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 450;
@@ -121,7 +121,7 @@ function startNewGame() {
   if (isMultiplayer()) {
     if (!mpRoom || !mpUser) return;
     updateRoom(urlRoomId, {
-      phase: 'setup',
+      phase: 'setup', voteP1: null, voteP2: null,
       pendingSize: gridN,
       winnerId: null,
       status: 'playing',

@@ -10,6 +10,15 @@ import {
   getClaimableSquares,
   getEmptyCells,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PX = 420;
@@ -49,6 +58,16 @@ let gameOver = false;
 let aiTimer = null;
 let previewSq = null;
 let lastClaim = null;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -112,7 +131,7 @@ function renderBoard() {
 
   // 점 렌더링 및 클릭 영역
   const rDot = Math.max(10, cell * 0.27);
-  const canPlace = !gameOver && !finalStage && turn === 'player';
+  const canPlace = !gameOver && !finalStage && (isMp() ? isMyMpTurn() : turn === 'player');
 
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
@@ -154,15 +173,15 @@ function renderBoard() {
 
 function renderClaimPanel() {
   dom.claimList.innerHTML = '';
-  if (gameOver || turn !== 'player') {
+  if (gameOver || (isMp() ? !isMyMpTurn() : turn !== 'player')) {
     const msg = document.createElement('span');
     msg.className = 'claim-empty';
-    msg.textContent = gameOver ? '게임 종료' : 'AI 진행 중';
+    msg.textContent = gameOver ? '게임 종료' : '상대 진행 중';
     dom.claimList.appendChild(msg);
     return;
   }
 
-  const claims = getClaimableSquares(board, squareDefs, 'player');
+  const claims = getClaimableSquares(board, squareDefs, isMp() ? myMpSide() : 'player');
   if (claims.length === 0) {
     const msg = document.createElement('span');
     msg.className = 'claim-empty';
@@ -279,6 +298,20 @@ function advanceTurn(lastActor) {
 }
 
 function handlePlayerPlace(r, c) {
+  if (isMp()) {
+    if (gameOver || finalStage || !isMyMpTurn() || board[r][c] !== null) return;
+    const mySide = myMpSide();
+    const nextBoard = board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+    nextBoard[r][c] = { owner: mySide, shaded: false };
+    const nextEmpties = getEmptyCells(nextBoard).length;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const nextFinal = nextEmpties === 0;
+    updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({ size, board: nextBoard.flat(), finalStage: nextFinal, finalTurnsLeft: nextFinal ? 2 : 0 }),
+      turnId: oppId,
+    });
+    return;
+  }
   if (gameOver || finalStage || turn !== 'player') return;
   if (board[r][c] !== null) return;
   board[r][c] = { owner: 'player', shaded: false };
@@ -287,6 +320,24 @@ function handlePlayerPlace(r, c) {
 }
 
 function handlePlayerClaim(sq) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+    const mySide = myMpSide();
+    const nextBoard = board.map((row) => row.map((cell) => (cell ? { ...cell } : null)));
+    applyClaim(nextBoard, sq, mySide);
+    const nextFinalLeft = finalStage ? finalTurnsLeft - 1 : 0;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const stateJson = JSON.stringify({ size, board: nextBoard.flat(), finalStage, finalTurnsLeft: nextFinalLeft });
+    if (finalStage && nextFinalLeft <= 0) {
+      const pS = countShaded(nextBoard, 'player');
+      const aS = countShaded(nextBoard, 'ai');
+      const winnerId = pS === aS ? 'DRAW' : pS > aS ? mpRoom.p1Id : mpRoom.p2Id;
+      updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId });
+    } else {
+      updateRoom(urlRoomId, { stateJson, turnId: oppId });
+    }
+    return;
+  }
   if (gameOver || turn !== 'player') return;
   const info = applyClaim(board, sq, 'player');
   lastClaim = { owner: 'player', sq };
@@ -319,6 +370,12 @@ function scheduleAi() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, pendingSize: size, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   board = createBoard(size);
   squareDefs = getAllSquareDefs(size);
@@ -376,4 +433,84 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.sizeGroup.closest('.option-group').classList.add('hidden');
+  dom.orderGroup.closest('.option-group').classList.add('hidden');
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '꼭짓점 (Corners)',
+    sizes: [
+      { val: 7, label: '7×7' },
+      { val: 8, label: '8×8' },
+    ],
+    defaultSize: 7,
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      const nextSize = Number(r.pendingSize) === 8 ? 8 : 7;
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ size: nextSize, board: Array(nextSize * nextSize).fill(null), finalStage: false, finalTurnsLeft: 0 }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      const st = parseRoomState(room);
+      size = Number(st.size) === 8 ? 8 : 7;
+      squareDefs = getAllSquareDefs(size);
+      const flat = Array.isArray(st.board) && st.board.length === size * size ? st.board : Array(size * size).fill(null);
+      board = Array.from({ length: size }, (_, r) => Array.from({ length: size }, (_, c) => flat[r * size + c] || null));
+      finalStage = Boolean(st.finalStage);
+      finalTurnsLeft = Number(st.finalTurnsLeft) || 0;
+      gameOver = room.status === 'finished';
+
+      const mySide = myMpSide();
+      const myScore = countShaded(board, mySide);
+      const oppScore = countShaded(board, mySide === 'player' ? 'ai' : 'player');
+      dom.hudPScore.textContent = String(myScore);
+      dom.hudAScore.textContent = String(oppScore);
+      dom.hudEmpty.textContent = String(getEmptyCells(board).length);
+
+      if (gameOver) {
+        const title = room.winnerId === 'DRAW' ? '무승부' : room.winnerId === user.uid ? '승리' : '패배';
+        dom.resultTitle.textContent = title;
+        dom.resultDetail.textContent = `나 ${myScore}점 vs 상대 ${oppScore}점`;
+        dom.hudTurn.textContent = title;
+        dom.statusText.textContent = title;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${myScore}_${oppScore}`) {
+          mpRecordedKey = `${urlRoomId}_${myScore}_${oppScore}`;
+          recordMatchResult(user.uid, room.winnerId === 'DRAW' ? 'draw' : room.winnerId === user.uid ? 'win' : 'loss');
+        }
+      } else {
+        dom.resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const myColor = mySide === 'player' ? '초록' : '분홍';
+        dom.hudTurn.textContent = myTurn ? `내 차례 (${myColor})` : '상대 차례';
+        dom.statusText.textContent = myTurn ? '빈 칸 클릭 또는 사각형 점유' : '상대 선택 대기 중...';
+      }
+      renderBoard();
+      renderClaimPanel();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

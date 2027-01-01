@@ -2,6 +2,15 @@
  * 숫자야구(Mastermind) 1인용 UI 컨트롤러
  */
 import { DIGITS, generateSecret, isValidGuess, judgeGuess } from './logic.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const BEST_KEY = 'mathgames_mastermind_best_v1';
 
@@ -35,6 +44,16 @@ let secret = '';
 let current = '';
 let history = [];
 let gameOver = false;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+let mpOppTries = 0;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMpP1() { return Boolean(mpRoom && mpUser && mpRoom.p1Id === mpUser.uid); }
 
 function getBest() {
   try {
@@ -94,6 +113,7 @@ function backspace() {
 
 function submitGuess() {
   if (gameOver) return;
+  if (isMp() && (!mpRoom || mpRoom.phase === 'setup')) return;
   if (!isValidGuess(current)) {
     dom.statusText.textContent = '중복 없는 4자리 숫자 입력 필요';
     return;
@@ -103,6 +123,19 @@ function submitGuess() {
   current = '';
   const res = judgeGuess(secret, guess);
   history.unshift({ guess, ...res, tryNum: history.length + 1 });
+
+  if (isMp()) {
+    const field = isMpP1() ? 'p1Tries' : 'p2Tries';
+    if (res.strikes === DIGITS) {
+      updateRoom(urlRoomId, { [field]: history.length, status: 'finished', winnerId: mpUser.uid });
+    } else {
+      updateRoom(urlRoomId, { [field]: history.length });
+      dom.hudLast.textContent = res.out ? 'OUT' : `${res.strikes}S ${res.balls}B`;
+      dom.statusText.textContent = res.out ? `${guess} → OUT` : `${guess} → ${res.strikes}S ${res.balls}B`;
+    }
+    render();
+    return;
+  }
 
   if (res.strikes === DIGITS) {
     gameOver = true;
@@ -162,6 +195,14 @@ function revealAnswer() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, p1Tries: 0, p2Tries: 0, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    history = [];
+    current = '';
+    return;
+  }
   secret = generateSecret();
   current = '';
   history = [];
@@ -199,4 +240,74 @@ dom.tabRules.addEventListener('click', () => {
 });
 
 buildKeypad();
-startNewGame();
+
+function initMp() {
+  dom.btnGiveUp.classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '숫자야구 (레이스)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      history = [];
+      current = '';
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        p1Tries: 0,
+        p2Tries: 0,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ secret: generateSecret() }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+
+      const st = parseRoomState(room);
+      if (st.secret && st.secret !== secret) {
+        secret = st.secret;
+        history = [];
+        current = '';
+      }
+      const amP1 = room.p1Id === user.uid;
+      mpOppTries = Number(amP1 ? room.p2Tries : room.p1Tries) || 0;
+      dom.hudBest.textContent = `상대 ${mpOppTries}회`;
+      gameOver = room.status === 'finished';
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.hudState.textContent = won ? '승리' : '패배';
+        dom.resultTitle.textContent = won ? `승리! 정답: ${secret}` : `패배! 정답: ${secret}`;
+        dom.resultDetail.textContent = `나 ${history.length}회 vs 상대 ${mpOppTries}회`;
+        dom.statusText.textContent = dom.resultTitle.textContent;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${secret}`) {
+          mpRecordedKey = `${urlRoomId}_${secret}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        dom.hudState.textContent = '레이스 중';
+        dom.resultBanner.classList.add('hidden');
+      }
+      render();
+      if (isMp()) dom.hudBest.textContent = `상대 ${mpOppTries}회`;
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

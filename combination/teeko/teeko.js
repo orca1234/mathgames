@@ -11,6 +11,15 @@ import {
   chooseAiPlacement,
   getAdjacentEmpty,
 } from './ai.js?v=4';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_SIZE = 400;
@@ -50,6 +59,16 @@ let winInfo = null;
 let gameOver = false;
 let aiTimer = null;
 
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
+
 function createSvgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -66,6 +85,12 @@ function clearTimer() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   board = Array.from({ length: SIZE }, () => new Array(SIZE).fill(null));
   playerPlaced = 0;
@@ -145,16 +170,30 @@ function afterAction(owner) {
 }
 
 function handleCellClick(r, c) {
-  if (gameOver || currentTurn !== 'player') return;
+  const mySide = isMp() ? myMpSide() : 'player';
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+  } else {
+    if (gameOver || currentTurn !== 'player') return;
+  }
 
   if (phase === 'place') {
     if (board[r][c] !== null) return;
-    // 배치 단계 즉시 승리 차단
-    board[r][c] = 'player';
-    const instantWin = checkTeekoWin(board, 'player');
-    board[r][c] = null;
-    if (instantWin) {
+    const nextBoard = board.map((row) => [...row]);
+    nextBoard[r][c] = mySide;
+    if (checkTeekoWin(nextBoard, mySide)) {
       statusText.textContent = '배치 단계 즉시 승리 불가 / 다른 칸 선택';
+      return;
+    }
+    if (isMp()) {
+      const nextP = mySide === 'player' ? playerPlaced + 1 : playerPlaced;
+      const nextA = mySide === 'ai' ? aiPlaced + 1 : aiPlaced;
+      const nextPhase = nextP === TOKENS_PER_PLAYER && nextA === TOKENS_PER_PLAYER ? 'move' : 'place';
+      const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+      updateRoom(urlRoomId, {
+        stateJson: JSON.stringify({ board: nextBoard.flat(), playerPlaced: nextP, aiPlaced: nextA, phase: nextPhase, winInfo: null }),
+        turnId: oppId,
+      });
       return;
     }
     board[r][c] = 'player';
@@ -164,10 +203,10 @@ function handleCellClick(r, c) {
   }
 
   // 이동 단계
-  if (board[r][c] === 'player') {
+  if (board[r][c] === mySide) {
     const moves = getAdjacentEmpty(board, r, c);
     if (moves.length === 0) {
-      statusText.textContent = '주변 빈 칸 없음 / 다른 단추 선택';
+      statusText.textContent = '주변 빈 칸 없음 / 다른 말 선택';
       return;
     }
     selectedCell = { r, c };
@@ -180,6 +219,18 @@ function handleCellClick(r, c) {
     const dr = Math.abs(r - selectedCell.r);
     const dc = Math.abs(c - selectedCell.c);
     if (dr <= 1 && dc <= 1 && (dr + dc > 0)) {
+      if (isMp()) {
+        const nextBoard = board.map((row) => [...row]);
+        nextBoard[selectedCell.r][selectedCell.c] = null;
+        nextBoard[r][c] = mySide;
+        selectedCell = null;
+        const win = checkTeekoWin(nextBoard, mySide);
+        const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+        const stateJson = JSON.stringify({ board: nextBoard.flat(), playerPlaced, aiPlaced, phase: 'move', winInfo: win || null });
+        if (win) updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId: mpUser.uid });
+        else updateRoom(urlRoomId, { stateJson, turnId: oppId });
+        return;
+      }
       board[selectedCell.r][selectedCell.c] = null;
       board[r][c] = 'player';
       selectedCell = null;
@@ -302,8 +353,10 @@ function renderBoard() {
   }
 
   // 이동 가능 인접 빈 칸 표시
+  const mySide = isMp() ? myMpSide() : 'player';
+  const myTurnNow = isMp() ? isMyMpTurn() : currentTurn === 'player';
   const targets = new Set();
-  if (!gameOver && currentTurn === 'player' && phase === 'move' && selectedCell) {
+  if (!gameOver && myTurnNow && phase === 'move' && selectedCell) {
     for (const m of getAdjacentEmpty(board, selectedCell.r, selectedCell.c)) {
       targets.add(`${m.toR},${m.toC}`);
       boardSvg.appendChild(
@@ -347,9 +400,9 @@ function renderBoard() {
 
       const canClick =
         !gameOver &&
-        currentTurn === 'player' &&
+        myTurnNow &&
         ((phase === 'place' && val === null) ||
-          (phase === 'move' && (val === 'player' || targets.has(`${r},${c}`))));
+          (phase === 'move' && (val === mySide || targets.has(`${r},${c}`))));
 
       const hit = createSvgEl('rect', {
         x: BOARD_PAD + c * CELL,
@@ -401,4 +454,76 @@ tabRules.addEventListener('click', () => switchTab('rules'));
 btnNewGame.addEventListener('click', startNewGame);
 btnResultRetry.addEventListener('click', startNewGame);
 
-startNewGame();
+function initMp() {
+  orderGroup.closest('.option-group').classList.add('hidden');
+  diffGroup.closest('.option-group').classList.add('hidden');
+  statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '티코 (Teeko)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ board: Array(SIZE * SIZE).fill(null), playerPlaced: 0, aiPlaced: 0, phase: 'place', winInfo: null }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      const st = parseRoomState(room);
+      const flat = Array.isArray(st.board) && st.board.length === SIZE * SIZE ? st.board : Array(SIZE * SIZE).fill(null);
+      board = Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => flat[r * SIZE + c] || null));
+      playerPlaced = Number(st.playerPlaced) || 0;
+      aiPlaced = Number(st.aiPlaced) || 0;
+      phase = st.phase || 'place';
+      winInfo = st.winInfo || null;
+      gameOver = room.status === 'finished';
+
+      hudPCount.textContent = `${playerPlaced} / ${TOKENS_PER_PLAYER}`;
+      hudACount.textContent = `${aiPlaced} / ${TOKENS_PER_PLAYER}`;
+      hudPhase.textContent = gameOver ? '종료' : phase === 'place' ? '배치 단계' : '이동 단계';
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        resultTitle.textContent = won ? '승리' : '패배';
+        resultDetail.textContent = winInfo?.kind === 'line' ? '직선 4목 완성' : '정사각형 완성';
+        hudTurn.textContent = resultTitle.textContent;
+        statusText.textContent = resultTitle.textContent;
+        resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${playerPlaced}_${aiPlaced}`) {
+          mpRecordedKey = `${urlRoomId}_${playerPlaced}_${aiPlaced}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const myLabel = myMpSide() === 'player' ? '파랑' : '분홍';
+        const oppName = room.p1Id === user.uid ? (room.p2Name || '상대') : (room.p1Name || '상대');
+        hudTurn.textContent = myTurn ? `내 차례 (${myLabel})` : `${oppName} 차례`;
+        statusText.textContent = myTurn
+          ? (phase === 'place' ? `빈 칸 클릭하여 ${myLabel} 배치` : `${myLabel} 말 선택 후 인접 이동`)
+          : `${oppName} 선택 대기 중...`;
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

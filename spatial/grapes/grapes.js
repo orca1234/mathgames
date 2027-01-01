@@ -17,7 +17,7 @@ import {
   updateRoom,
   watchAuth,
 } from '../../firebase-auth.js?v=4';
-import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=1';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -81,7 +81,7 @@ function startNewGame() {
   if (isMp()) {
     if (!mpRoom || !mpUser) return;
     updateRoom(urlRoomId, {
-      phase: 'setup',
+      phase: 'setup', voteP1: null, voteP2: null,
       winnerId: null,
       status: 'playing',
     });
@@ -416,7 +416,7 @@ function initMp() {
         turnId: firstId,
         winnerId: null,
         status: 'playing',
-        stateJson: JSON.stringify({ nodes: fresh, phase: 'setup', p1Pos: null, p2Pos: null }),
+        stateJson: JSON.stringify({ nodes: fresh, phase: 'setup', voteP1: null, voteP2: null, p1Pos: null, p2Pos: null }),
       });
     },
   });
@@ -438,7 +438,7 @@ function initMp() {
         if (room.p1Id === user.uid) {
           const fresh = generateGrapeCluster();
           updateRoom(urlRoomId, {
-            stateJson: JSON.stringify({ nodes: fresh, phase: 'setup', p1Pos: null, p2Pos: null }),
+            stateJson: JSON.stringify({ nodes: fresh, phase: 'setup', voteP1: null, voteP2: null, p1Pos: null, p2Pos: null }),
           });
         }
         statusText.textContent = '포도송이 생성 중...';

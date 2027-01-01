@@ -9,6 +9,15 @@ import {
   createEmptyGrid,
   rollDie,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const dom = {
   tabPlay: document.getElementById('tab-play'),
@@ -46,6 +55,16 @@ let phase = 'play'; // 'play' | 'scoring' | 'done'
 let lastPlayerCell = null;
 let lastAiCell = null;
 let scoringTimer = null;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+let mpScoredKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMpP1() { return Boolean(mpRoom && mpUser && mpRoom.p1Id === mpUser.uid); }
 
 // 점수 애니메이션 중 강조 정보
 let scanInfo = null; // { kind, index, pHits: Set, aHits: Set }
@@ -137,6 +156,15 @@ function handlePlayerPlace(r, c) {
   if (phase !== 'play') return;
   if (playerGrid[r][c] !== null) return;
 
+  if (isMp()) {
+    if (!mpRoom || !mpUser || mpRoom.phase === 'setup') return;
+    const myField = isMpP1() ? 'p1Move' : 'p2Move';
+    if (mpRoom[myField]) return;
+    updateRoom(urlRoomId, { [myField]: `${r},${c}` });
+    dom.statusText.textContent = '상대 배치 대기 중...';
+    return;
+  }
+
   playerGrid[r][c] = currentDie;
   lastPlayerCell = { r, c };
 
@@ -221,7 +249,15 @@ function finishGame(pData, aData) {
   dom.playerDelta.textContent = `총 ${pData.total}`;
   dom.aiDelta.textContent = `총 ${aData.total}`;
 
-  if (pData.total > aData.total) {
+  if (isMp() && mpRoom && mpUser) {
+    const title = pData.total > aData.total ? '승리' : aData.total > pData.total ? '패배' : '무승부';
+    dom.resultTitle.textContent = title;
+    dom.resultDetail.textContent = `나 ${pData.total} vs 상대 ${aData.total}`;
+    if (mpRecordedKey !== `${urlRoomId}_${mpRoom.updatedAt?.seconds || 1}`) {
+      mpRecordedKey = `${urlRoomId}_${mpRoom.updatedAt?.seconds || 1}`;
+      recordMatchResult(mpUser.uid, pData.total > aData.total ? 'win' : aData.total > pData.total ? 'loss' : 'draw');
+    }
+  } else if (pData.total > aData.total) {
     dom.resultTitle.textContent = '플레이어 승리';
     dom.resultDetail.textContent = `나 ${pData.total} vs AI ${aData.total}`;
   } else if (aData.total > pData.total) {
@@ -238,6 +274,14 @@ function finishGame(pData, aData) {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    clearScoringTimer();
+    mpScoredKey = null;
+    mpRecordedKey = null;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, p1Move: null, p2Move: null, winnerId: null, status: 'playing' });
+    return;
+  }
   clearScoringTimer();
   playerGrid = createEmptyGrid();
   aiGrid = createEmptyGrid();
@@ -289,4 +333,100 @@ dom.tabRules.addEventListener('click', () => {
 
 buildGridButtons(dom.playerGrid, true);
 buildGridButtons(dom.aiGrid, false);
-startNewGame();
+
+function initMp() {
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '이웃 (Neighbors)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpScoredKey = null;
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        p1Move: null,
+        p2Move: null,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({
+          round: 1,
+          die: rollDie(),
+          p1Grid: Array(TOTAL_CELLS).fill(null),
+          p2Grid: Array(TOTAL_CELLS).fill(null),
+        }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+
+      const st = parseRoomState(room);
+      const amP1 = room.p1Id === user.uid;
+      const p1Flat = Array.isArray(st.p1Grid) && st.p1Grid.length === TOTAL_CELLS ? st.p1Grid : Array(TOTAL_CELLS).fill(null);
+      const p2Flat = Array.isArray(st.p2Grid) && st.p2Grid.length === TOTAL_CELLS ? st.p2Grid : Array(TOTAL_CELLS).fill(null);
+      const myFlat = amP1 ? p1Flat : p2Flat;
+      const oppFlat = amP1 ? p2Flat : p1Flat;
+      playerGrid = Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => myFlat[r * SIZE + c]));
+      aiGrid = Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => oppFlat[r * SIZE + c]));
+      round = Number(st.round) || 1;
+      currentDie = Number(st.die) || 1;
+
+      // 양쪽 모두 이번 라운드 제출 완료 시 p1이 확정 반영
+      if (amP1 && room.phase === 'playing' && room.status === 'playing' && room.p1Move && room.p2Move) {
+        const [r1, c1] = room.p1Move.split(',').map(Number);
+        const [r2, c2] = room.p2Move.split(',').map(Number);
+        const nextP1 = [...p1Flat];
+        const nextP2 = [...p2Flat];
+        nextP1[r1 * SIZE + c1] = currentDie;
+        nextP2[r2 * SIZE + c2] = currentDie;
+        if (round >= TOTAL_CELLS) {
+          updateRoom(urlRoomId, {
+            p1Move: null,
+            p2Move: null,
+            status: 'finished',
+            stateJson: JSON.stringify({ round, die: currentDie, p1Grid: nextP1, p2Grid: nextP2 }),
+          });
+        } else {
+          updateRoom(urlRoomId, {
+            p1Move: null,
+            p2Move: null,
+            stateJson: JSON.stringify({ round: round + 1, die: rollDie(), p1Grid: nextP1, p2Grid: nextP2 }),
+          });
+        }
+        return;
+      }
+
+      if (room.status === 'finished') {
+        const key = `${urlRoomId}_${room.updatedAt?.seconds || 1}`;
+        if (mpScoredKey !== key) {
+          mpScoredKey = key;
+          startScoring();
+        }
+        return;
+      }
+
+      phase = 'play';
+      dom.resultBanner.classList.add('hidden');
+      const myMoved = amP1 ? Boolean(room.p1Move) : Boolean(room.p2Move);
+      dom.statusText.textContent = myMoved ? '상대 배치 대기 중...' : `숫자 ${currentDie} 배치 위치 선택`;
+      render();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

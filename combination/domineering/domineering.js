@@ -7,6 +7,15 @@ import {
   getValidPlacements,
   placeDomino,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PX = 420;
@@ -45,6 +54,16 @@ let turn = 'player';
 let gameOver = false;
 let aiTimer = null;
 let previewEl = null;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpOrient() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'v' : 'h'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -157,7 +176,7 @@ function renderBoard() {
   dom.boardSvg.appendChild(previewEl);
 
   // 클릭 영역
-  const active = !gameOver && turn === 'player';
+  const active = !gameOver && (isMp() ? isMyMpTurn() : turn === 'player');
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
       const hit = el('rect', {
@@ -206,6 +225,22 @@ function finishGame(winner) {
 }
 
 function executeMove(r, c, orient, actor) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+    const nextBoard = board.map((row) => [...row]);
+    const id = nextId++;
+    placeDomino(nextBoard, r, c, orient, id);
+    const nextDominoes = [...dominoes, { r, c, orient, id }];
+    const oppOrient = orient === 'v' ? 'h' : 'v';
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    const stateJson = JSON.stringify({ size, dominoes: nextDominoes });
+    if (getValidPlacements(nextBoard, oppOrient).length === 0) {
+      updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId: mpUser.uid });
+    } else {
+      updateRoom(urlRoomId, { stateJson, turnId: oppId });
+    }
+    return;
+  }
   const id = nextId++;
   placeDomino(board, r, c, orient, id);
   dominoes.push({ r, c, orient, id });
@@ -238,6 +273,12 @@ function scheduleAi() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, pendingSize: size, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   board = createBoard(size);
   dominoes = [];
@@ -299,4 +340,86 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.sizeGroup.closest('.option-group').classList.add('hidden');
+  dom.roleGroup.closest('.option-group').classList.add('hidden');
+  dom.orderGroup.closest('.option-group').classList.add('hidden');
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '도미니어링 (Domineering)',
+    sizes: [
+      { val: 5, label: '5×5' },
+      { val: 6, label: '6×6' },
+      { val: 7, label: '7×7' },
+      { val: 8, label: '8×8' },
+    ],
+    defaultSize: 6,
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      const nextSize = [5, 6, 7, 8].includes(Number(r.pendingSize)) ? Number(r.pendingSize) : 6;
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ size: nextSize, dominoes: [] }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      const st = parseRoomState(room);
+      size = [5, 6, 7, 8].includes(Number(st.size)) ? Number(st.size) : 6;
+      dominoes = Array.isArray(st.dominoes) ? st.dominoes : [];
+      board = createBoard(size);
+      nextId = 1;
+      for (const d of dominoes) {
+        placeDomino(board, d.r, d.c, d.orient, d.id || nextId);
+        nextId = Math.max(nextId, (d.id || 0) + 1);
+      }
+      playerOrient = myMpOrient();
+      gameOver = room.status === 'finished';
+      dom.hudPMoves.textContent = String(getValidPlacements(board, playerOrient).length);
+      dom.hudAMoves.textContent = String(getValidPlacements(board, aiOrient()).length);
+      dom.hudRole.textContent = playerOrient === 'v' ? '세로 (분홍)' : '가로 (파랑)';
+      dom.hudRole.className = `hud-value ${playerOrient === 'v' ? 'accent-rose' : 'accent-blue'}`;
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.resultTitle.textContent = won ? '승리' : '패배';
+        dom.resultDetail.textContent = won ? '상대 배치 가능 공간 없음' : '내 배치 가능 공간 없음';
+        dom.hudTurn.textContent = dom.resultTitle.textContent;
+        dom.statusText.textContent = dom.resultTitle.textContent;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${dominoes.length}`) {
+          mpRecordedKey = `${urlRoomId}_${dominoes.length}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        dom.resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        turn = myTurn ? 'player' : 'ai';
+        dom.hudTurn.textContent = myTurn ? '내 차례' : '상대 차례';
+        dom.statusText.textContent = myTurn ? '빈 칸 클릭하여 도미노 배치' : '상대 배치 대기 중...';
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

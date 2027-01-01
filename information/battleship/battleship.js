@@ -9,6 +9,15 @@ import {
   createRandomFleet,
   resolveSalvo,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PX = 320;
@@ -49,6 +58,16 @@ let salvoLog = [];
 let aiLog = [];
 let turnCount = 0;
 let gameOver = false;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMpP1() { return Boolean(mpRoom && mpUser && mpRoom.p1Id === mpUser.uid); }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -144,7 +163,7 @@ function renderGrid(svg, ships, firedSet, showShips, isTargetBoard) {
         }));
       }
 
-      if (isTargetBoard && !gameOver && !firedSet.has(key)) {
+      if (isTargetBoard && !gameOver && !firedSet.has(key) && (!isMp() || isMyMpTurn())) {
         const hit = el('rect', { x, y, width: CELL, height: CELL, class: 'cell-hit' });
         hit.addEventListener('click', (e) => {
           if (e.button !== 0) return;
@@ -158,6 +177,7 @@ function renderGrid(svg, ships, firedSet, showShips, isTargetBoard) {
 
 function toggleTarget(r, c) {
   if (gameOver) return;
+  if (isMp() && !isMyMpTurn()) return;
   const key = `${r},${c}`;
   if (playerFired.has(key)) return;
 
@@ -176,8 +196,36 @@ function formatTargets(list) {
 
 function fireSalvo() {
   if (gameOver) return;
+  if (isMp() && !isMyMpTurn()) return;
   const need = neededShots();
   if (queue.length !== need || need === 0) return;
+
+  if (isMp()) {
+    const amP1 = isMpP1();
+    const targets = queue.slice();
+    queue = [];
+    const nextOppShips = aiShips.map((s) => ({ ...s, cells: s.cells.map((c) => ({ ...c })) }));
+    const nextFired = new Set(playerFired);
+    const res = resolveSalvo(nextOppShips, nextFired, targets);
+    const sunkMsg = res.newlySunk.length > 0 ? ` · 격침(길이 ${res.newlySunk.join(',')})` : '';
+    const nextLog = [{
+      who: amP1 ? 'p1' : 'p2',
+      text: `${amP1 ? (mpRoom.p1Name || 'P1') : (mpRoom.p2Name || 'P2')}: ${formatTargets(targets)}`,
+      result: `${res.hits}명중 ${res.misses}빗나감${sunkMsg}`,
+    }, ...salvoLog].slice(0, 20);
+    const stateJson = JSON.stringify({
+      p1Ships: amP1 ? playerShips : nextOppShips,
+      p2Ships: amP1 ? nextOppShips : playerShips,
+      p1Fired: amP1 ? Array.from(nextFired) : Array.from(aiFired),
+      p2Fired: amP1 ? Array.from(aiFired) : Array.from(nextFired),
+      salvoLog: nextLog,
+      turnCount: turnCount + 1,
+    });
+    const oppId = amP1 ? mpRoom.p2Id : mpRoom.p1Id;
+    if (res.allSunk) updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId: mpUser.uid });
+    else updateRoom(urlRoomId, { stateJson, turnId: oppId });
+    return;
+  }
 
   turnCount += 1;
   const targets = queue.slice();
@@ -257,6 +305,12 @@ function shufflePlayerFleet() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   playerShips = createRandomFleet();
   aiShips = createRandomFleet();
   playerFired = new Set();
@@ -302,4 +356,76 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.btnShuffle.classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '배틀쉽 (Battleship)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({
+          p1Ships: createRandomFleet(),
+          p2Ships: createRandomFleet(),
+          p1Fired: [],
+          p2Fired: [],
+          salvoLog: [],
+          turnCount: 0,
+        }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+
+      const st = parseRoomState(room);
+      const amP1 = room.p1Id === user.uid;
+      playerShips = (amP1 ? st.p1Ships : st.p2Ships) || createRandomFleet();
+      aiShips = (amP1 ? st.p2Ships : st.p1Ships) || createRandomFleet();
+      playerFired = new Set((amP1 ? st.p1Fired : st.p2Fired) || []);
+      aiFired = new Set((amP1 ? st.p2Fired : st.p1Fired) || []);
+      salvoLog = Array.isArray(st.salvoLog) ? st.salvoLog : [];
+      turnCount = Number(st.turnCount) || 0;
+      gameOver = room.status === 'finished';
+
+      render();
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.resultTitle.textContent = won ? '승리' : '패배';
+        dom.resultDetail.textContent = won ? `${turnCount}턴 만에 상대 함대 격침` : `${turnCount}턴 만에 내 함대 격침`;
+        dom.statusText.textContent = dom.resultTitle.textContent;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${turnCount}`) {
+          mpRecordedKey = `${urlRoomId}_${turnCount}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        dom.resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        dom.btnFire.disabled = !myTurn || queue.length !== neededShots();
+        dom.statusText.textContent = myTurn ? '상대 바다에서 3칸 선택 후 발사' : '상대 사격 대기 중...';
+      }
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

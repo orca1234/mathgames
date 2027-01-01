@@ -11,6 +11,15 @@ import {
   getAvailableEdges,
   shouldAiCallSim,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SIM_LETTERS = ['S', 'I', 'M'];
@@ -56,6 +65,16 @@ let simPicks = [];
 let winTriangle = null; // { dots: [a,b,c], owner }
 let gameOver = false;
 let aiTimer = null;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -113,7 +132,7 @@ function renderBoard() {
   }
 
   // 6개 점 및 클릭 영역
-  const canInteract = !gameOver && turn === 'player';
+  const canInteract = !gameOver && (isMp() ? isMyMpTurn() : turn === 'player');
   for (let i = 0; i < NUM_DOTS; i++) {
     const p = DOTS[i];
     const simIdx = simPicks.indexOf(i);
@@ -216,7 +235,11 @@ function finishGame(winner, detail, tri = null) {
 }
 
 function handleDotClick(idx) {
-  if (gameOver || turn !== 'player') return;
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+  } else {
+    if (gameOver || turn !== 'player') return;
+  }
 
   if (simMode) {
     const pos = simPicks.indexOf(idx);
@@ -235,6 +258,26 @@ function handleDotClick(idx) {
     // 3점 지목 완료 -> 단색 삼각형 검증
     const [a, b, c] = simPicks;
     const triOwner = checkTriangleColor(edges, a, b, c);
+    if (isMp()) {
+      const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+      const entries = Array.from(edges.entries());
+      if (triOwner) {
+        updateRoom(urlRoomId, {
+          status: 'finished',
+          winnerId: mpUser.uid,
+          stateJson: JSON.stringify({ edges: entries, winTriangle: { dots: [a, b, c], owner: triOwner }, detail: 'S-I-M 삼각형 지목 성공' }),
+        });
+      } else {
+        updateRoom(urlRoomId, {
+          status: 'finished',
+          winnerId: oppId,
+          stateJson: JSON.stringify({ edges: entries, winTriangle: null, detail: '오인 SIM 선언 · 즉시 패배' }),
+        });
+      }
+      simMode = false;
+      simPicks = [];
+      return;
+    }
     if (triOwner) {
       finishGame('player', 'S-I-M 삼각형 지목 성공', { dots: [a, b, c], owner: triOwner });
     } else {
@@ -252,7 +295,7 @@ function handleDotClick(idx) {
   }
   if (selectedDot === idx) {
     selectedDot = null;
-    dom.statusText.textContent = '두 점 클릭하여 파란 실선 연결';
+    dom.statusText.textContent = '두 점 클릭하여 실선 연결';
     render();
     return;
   }
@@ -262,6 +305,18 @@ function handleDotClick(idx) {
     dom.statusText.textContent = '이미 연결된 선 · 다른 점 선택';
     selectedDot = idx;
     render();
+    return;
+  }
+
+  if (isMp()) {
+    const nextEdges = new Map(edges);
+    nextEdges.set(key, myMpSide());
+    selectedDot = null;
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    updateRoom(urlRoomId, {
+      stateJson: JSON.stringify({ edges: Array.from(nextEdges.entries()), winTriangle: null, detail: '' }),
+      turnId: oppId,
+    });
     return;
   }
 
@@ -300,6 +355,12 @@ function scheduleAi() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   edges = new Map();
   selectedDot = null;
@@ -367,4 +428,73 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.orderGroup.closest('.option-group').classList.add('hidden');
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '심 (Sim)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ edges: [], winTriangle: null, detail: '' }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      const st = parseRoomState(room);
+      edges = new Map(Array.isArray(st.edges) ? st.edges : []);
+      winTriangle = st.winTriangle || null;
+      gameOver = room.status === 'finished';
+
+      const myTurn = isMyMpTurn();
+      turn = myTurn ? 'player' : 'ai';
+      dom.hudPLines.textContent = String(countLines('player'));
+      dom.hudALines.textContent = String(countLines('ai'));
+      dom.hudLeft.textContent = String(getAvailableEdges(edges).length);
+      dom.btnSim.disabled = gameOver || !myTurn || edges.size < 3;
+      dom.btnSim.classList.toggle('calling', simMode);
+      dom.btnSimCancel.classList.toggle('hidden', !simMode || gameOver);
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.resultTitle.textContent = won ? '승리' : '패배';
+        dom.resultDetail.textContent = st.detail || 'S-I-M 판정 종료';
+        dom.hudTurn.textContent = dom.resultTitle.textContent;
+        dom.statusText.textContent = `${dom.resultTitle.textContent} · ${dom.resultDetail.textContent}`;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${edges.size}`) {
+          mpRecordedKey = `${urlRoomId}_${edges.size}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        dom.resultBanner.classList.add('hidden');
+        const myLabel = myMpSide() === 'player' ? '파랑 실선' : '빨강 점선';
+        dom.hudTurn.textContent = myTurn ? `내 차례 (${myLabel})` : '상대 차례';
+        dom.statusText.textContent = myTurn ? '두 점 클릭 연결 또는 SIM! 선언' : '상대 선택 대기 중...';
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

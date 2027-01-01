@@ -9,6 +9,15 @@ import {
   getQueenTargets,
   hasAnyMove,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BOARD_PX = 432;
@@ -46,6 +55,16 @@ let lastArrow = null;
 let burnedCount = 0;
 let gameOver = false;
 let aiTimer = null;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function myMpSide() { return mpRoom && mpUser && mpRoom.p1Id === mpUser.uid ? 'player' : 'ai'; }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -139,8 +158,10 @@ function renderBoard() {
   }));
 
   // 이동/화살 가능 칸 계산
+  const mySide = isMp() ? myMpSide() : 'player';
+  const myTurnNow = isMp() ? isMyMpTurn() : turn === 'player';
   const targetSet = new Set();
-  if (!gameOver && turn === 'player') {
+  if (!gameOver && myTurnNow) {
     const src = phase === 'move' ? selected : movedPos;
     if (src) {
       for (const pt of getQueenTargets(board, src.r, src.c)) {
@@ -178,8 +199,8 @@ function renderBoard() {
 
       const clickable =
         !gameOver &&
-        turn === 'player' &&
-        ((phase === 'move' && (val === 'player' || isTarget)) ||
+        myTurnNow &&
+        ((phase === 'move' && (val === mySide || isTarget)) ||
           (phase === 'shoot' && isTarget));
 
       const cls = clickable
@@ -233,10 +254,15 @@ function finishGame(winner) {
 }
 
 function handleCellClick(r, c) {
-  if (gameOver || turn !== 'player') return;
+  const mySide = isMp() ? myMpSide() : 'player';
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+  } else {
+    if (gameOver || turn !== 'player') return;
+  }
 
   if (phase === 'move') {
-    if (board[r][c] === 'player') {
+    if (board[r][c] === mySide) {
       const moves = getQueenTargets(board, r, c);
       if (moves.length === 0) {
         dom.statusText.textContent = '이동 불가 아마존 / 다른 말 선택';
@@ -252,7 +278,7 @@ function handleCellClick(r, c) {
       const moves = getQueenTargets(board, selected.r, selected.c);
       if (moves.some((pt) => pt.r === r && pt.c === c)) {
         board[selected.r][selected.c] = null;
-        board[r][c] = 'player';
+        board[r][c] = mySide;
         movedPos = { r, c };
         selected = null;
         phase = 'shoot';
@@ -272,6 +298,18 @@ function handleCellClick(r, c) {
       burnedCount += 1;
       movedPos = null;
       phase = 'move';
+
+      if (isMp()) {
+        const oppSide = mySide === 'player' ? 'ai' : 'player';
+        const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+        const stateJson = JSON.stringify({ board: board.flat(), lastArrow, burnedCount });
+        if (!hasAnyMove(board, oppSide)) {
+          updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId: mpUser.uid });
+        } else {
+          updateRoom(urlRoomId, { stateJson, turnId: oppId });
+        }
+        return;
+      }
 
       if (!hasAnyMove(board, 'ai')) {
         finishGame('player');
@@ -317,6 +355,12 @@ function scheduleAi() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   board = createInitialBoard();
   phase = 'move';
@@ -366,4 +410,75 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.orderGroup.closest('.option-group').classList.add('hidden');
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '아마존 (Amazons)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ board: createInitialBoard().flat(), lastArrow: null, burnedCount: 0 }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+      const st = parseRoomState(room);
+      const flat = Array.isArray(st.board) && st.board.length === SIZE * SIZE ? st.board : createInitialBoard().flat();
+      board = Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => flat[r * SIZE + c] || null));
+      lastArrow = st.lastArrow || null;
+      burnedCount = Number(st.burnedCount) || 0;
+      phase = 'move';
+      selected = null;
+      movedPos = null;
+      gameOver = room.status === 'finished';
+
+      dom.hudBurned.textContent = String(burnedCount);
+      dom.hudPMob.textContent = String(countMobility(board, myMpSide()));
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.resultTitle.textContent = won ? '승리' : '패배';
+        dom.resultDetail.textContent = won ? '상대 이동 가능 아마존 없음' : '내 이동 가능 아마존 없음';
+        dom.hudTurn.textContent = dom.resultTitle.textContent;
+        dom.hudPhase.textContent = '종료';
+        dom.statusText.textContent = dom.resultTitle.textContent;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${burnedCount}`) {
+          mpRecordedKey = `${urlRoomId}_${burnedCount}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        dom.resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        const myLabel = myMpSide() === 'player' ? '하늘' : '남색';
+        dom.hudTurn.textContent = myTurn ? `내 차례 (${myLabel})` : '상대 차례';
+        dom.hudPhase.textContent = myTurn ? '말 이동' : '상대 진행 중';
+        dom.statusText.textContent = myTurn ? `${myLabel} 아마존 선택 후 이동` : '상대 이동·발사 대기 중...';
+      }
+      renderBoard();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

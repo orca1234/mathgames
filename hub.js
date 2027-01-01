@@ -5,16 +5,35 @@
 
 const RAINBOW_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'purple'];
 const MULTI_GAME_IDS = new Set([
+  // 공간 6
   'dandelion',
   'dotsandboxes',
   'grapes',
   'tictactoe',
   'neutron',
   'orderchaos',
+  // 숫자 4
   'sequencium',
   'prophecies',
   'blackhole',
   'chopsticks',
+  // 조합 8
+  'teeko',
+  'neighbors',
+  'corners',
+  'amazons',
+  'turningpoints',
+  'domineering',
+  'catsdogs',
+  'sim',
+  // 위험과 보상 3
+  'undercut',
+  'paperboxing',
+  'racetrack',
+  // 정보 3
+  'mastermind',
+  'lap',
+  'battleship',
 ]);
 
 const CATEGORIES = {

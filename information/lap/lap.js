@@ -10,6 +10,15 @@ import {
   isGuessComplete,
   queryRectangle,
 } from './logic.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PX = 360;
@@ -46,6 +55,15 @@ let probeStart = null;
 let lastRect = null;
 let queries = [];
 let gameOver = false;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+let mpMapId = null;
+
+function isMp() { return Boolean(urlRoomId); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -232,6 +250,16 @@ function render() {
 
 function submitGuess() {
   if (gameOver || !isGuessComplete(guessMap)) return;
+  if (isMp()) {
+    if (!mpRoom || mpRoom.phase === 'setup') return;
+    const res = compareMaps(secretMap, guessMap);
+    const oppId = mpRoom.p1Id === mpUser.uid ? mpRoom.p2Id : mpRoom.p1Id;
+    updateRoom(urlRoomId, {
+      status: 'finished',
+      winnerId: res.exact ? mpUser.uid : oppId,
+    });
+    return;
+  }
   gameOver = true;
   const res = compareMaps(secretMap, guessMap);
   if (res.exact) {
@@ -249,6 +277,12 @@ function submitGuess() {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   secretMap = generateSecretMap();
   guessMap = Array.from({ length: SIZE }, () => new Array(SIZE).fill(0));
   probeStart = null;
@@ -301,4 +335,68 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: 'LAP (해독 레이스)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      const newMap = generateSecretMap();
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({ mapId: Date.now(), secretMap: newMap.flat() }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+
+      const st = parseRoomState(room);
+      if (Array.isArray(st.secretMap) && st.secretMap.length === SIZE * SIZE && st.mapId !== mpMapId) {
+        mpMapId = st.mapId;
+        secretMap = Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => st.secretMap[r * SIZE + c]));
+        guessMap = Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
+        probeStart = null;
+        lastRect = null;
+        queries = [];
+      }
+      gameOver = room.status === 'finished';
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.hudState.textContent = won ? '승리' : '패배';
+        dom.resultTitle.textContent = won ? '승리' : '패배';
+        dom.resultDetail.textContent = won ? '먼저 정답 해독 완료' : '상대가 먼저 해독 또는 내 오답';
+        dom.statusText.textContent = dom.resultTitle.textContent;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${mpMapId}`) {
+          mpRecordedKey = `${urlRoomId}_${mpMapId}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        dom.hudState.textContent = '레이스 중';
+        dom.resultBanner.classList.add('hidden');
+      }
+      render();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

@@ -214,6 +214,8 @@ export async function createRoomAndInvite(
     gameKey,
     orderMode,
     phase: 'setup',
+    voteP1: null,
+    voteP2: null,
     p1Id: myProfile.id,
     p2Id: friendUid,
     p1Name: myProfile.nickname || myProfile.username,

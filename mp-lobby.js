@@ -1,28 +1,63 @@
 /**
- * 공통 멀티플레이 시작 전 설정 모달
- * 선후공 결정 / 판 크기 조절 / 방장 시작 동기화
+ * 공통 멀티플레이 시작 전 설정 모달 (무방장 투표 방식)
+ * 선공 / 후공 / 랜덤 투표, 무승부 랜덤 결정, 판 크기 양쪽 변경, 뒤로가기
  */
 
 function ensureMultiplayerCss() {
   if (document.querySelector('link[data-mp-css="1"]')) return;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = '../../multiplayer.css?v=4';
+  link.href = '../../multiplayer.css?v=5';
   link.dataset.mpCss = '1';
   document.head.appendChild(link);
 }
 
-export function pickFirstTurnId(room) {
+function getCategoryBackHref() {
+  const path = window.location.pathname.toLowerCase();
+  if (path.includes('/spatial/')) return '../../index.html#spatial';
+  if (path.includes('/number/')) return '../../index.html#number';
+  if (path.includes('/combination/')) return '../../index.html#combination';
+  if (path.includes('/riskandreword/')) return '../../index.html#risk';
+  if (path.includes('/information/')) return '../../index.html#info';
+  return '../../index.html';
+}
+
+export function resolveVoteFirstTurnId(room) {
   if (!room) return null;
-  if (room.orderMode === 'first') return room.p1Id;
-  if (room.orderMode === 'second') return room.p2Id;
+  const v1 = room.voteP1 || 'random';
+  const v2 = room.voteP2 || 'random';
+
+  // 서로 반대 선택
+  if (v1 === 'first' && v2 === 'second') return room.p1Id;
+  if (v1 === 'second' && v2 === 'first') return room.p2Id;
+
+  // 한쪽만 랜덤
+  if (v1 === 'first' && v2 === 'random') return room.p1Id;
+  if (v1 === 'second' && v2 === 'random') return room.p2Id;
+  if (v1 === 'random' && v2 === 'first') return room.p2Id;
+  if (v1 === 'random' && v2 === 'second') return room.p1Id;
+
+  // 같은 선택(선+선 / 후+후 / 랜+랜) -> 랜덤 추첨
   return Math.random() < 0.5 ? room.p1Id : room.p2Id;
+}
+
+// 기존 호환용 별칭
+export function pickFirstTurnId(room) {
+  return resolveVoteFirstTurnId(room);
+}
+
+function voteLabel(v) {
+  if (v === 'first') return '선공';
+  if (v === 'second') return '후공';
+  if (v === 'random') return '랜덤';
+  return '대기 중';
 }
 
 export function createMpLobby({
   gameTitle = '친구 대전',
   sizes = null,
   defaultSize = null,
+  backHref = null,
   onUpdateSettings,
   onStart,
 }) {
@@ -37,46 +72,55 @@ export function createMpLobby({
           <h3 class="mp-lobby-title">경기 설정</h3>
           <div class="mp-lobby-sub"></div>
         </div>
-        <span class="mp-lobby-badge">시작 대기</span>
+        <span class="mp-lobby-badge" data-role="badge">투표 0/2</span>
       </div>
 
       <div class="mp-lobby-players">
-        <div class="mp-lobby-player host">
-          <span class="mp-lobby-role">방장</span>
-          <strong class="mp-lobby-p1">-</strong>
+        <div class="mp-lobby-player" data-role="me-card">
+          <span class="mp-lobby-role" data-role="me-name">나</span>
+          <strong class="mp-lobby-vote" data-role="me-vote">대기 중</strong>
         </div>
-        <div class="mp-lobby-player guest">
-          <span class="mp-lobby-role">상대</span>
-          <strong class="mp-lobby-p2">-</strong>
+        <div class="mp-lobby-player" data-role="opp-card">
+          <span class="mp-lobby-role" data-role="opp-name">상대</span>
+          <strong class="mp-lobby-vote" data-role="opp-vote">대기 중</strong>
         </div>
       </div>
 
       <div class="mp-lobby-group">
-        <div class="mp-lobby-label">선후공 선택</div>
+        <div class="mp-lobby-label">선후공 투표 (같은 선택은 랜덤)</div>
         <div class="mp-lobby-row" data-role="order-row">
+          <button type="button" class="mp-lobby-chip" data-order="first">선공</button>
+          <button type="button" class="mp-lobby-chip" data-order="second">후공</button>
           <button type="button" class="mp-lobby-chip" data-order="random">랜덤</button>
-          <button type="button" class="mp-lobby-chip" data-order="first">방장 선공</button>
-          <button type="button" class="mp-lobby-chip" data-order="second">상대 선공</button>
         </div>
       </div>
 
       <div class="mp-lobby-group" data-role="size-group">
-        <div class="mp-lobby-label">판 크기 선택</div>
+        <div class="mp-lobby-label">판 크기 선택 (양쪽 변경 가능)</div>
         <div class="mp-lobby-row wrap" data-role="size-row"></div>
       </div>
 
-      <button type="button" class="mp-lobby-start" data-role="start-btn">게임 시작</button>
-      <div class="mp-lobby-hint" data-role="hint">방장 설정 변경 시 상대 화면 즉시 반영</div>
+      <div class="mp-lobby-actions">
+        <button type="button" class="mp-lobby-back" data-role="back-btn">뒤로가기</button>
+        <button type="button" class="mp-lobby-start" data-role="start-btn" disabled>투표 대기 중</button>
+      </div>
+      <div class="mp-lobby-hint" data-role="hint">양쪽 투표 완료 시 게임 자동 시작</div>
     </div>
   `;
   document.body.appendChild(overlay);
 
   const subEl = overlay.querySelector('.mp-lobby-sub');
-  const p1El = overlay.querySelector('.mp-lobby-p1');
-  const p2El = overlay.querySelector('.mp-lobby-p2');
+  const badgeEl = overlay.querySelector('[data-role="badge"]');
+  const meCard = overlay.querySelector('[data-role="me-card"]');
+  const oppCard = overlay.querySelector('[data-role="opp-card"]');
+  const meNameEl = overlay.querySelector('[data-role="me-name"]');
+  const oppNameEl = overlay.querySelector('[data-role="opp-name"]');
+  const meVoteEl = overlay.querySelector('[data-role="me-vote"]');
+  const oppVoteEl = overlay.querySelector('[data-role="opp-vote"]');
   const orderRow = overlay.querySelector('[data-role="order-row"]');
   const sizeGroup = overlay.querySelector('[data-role="size-group"]');
   const sizeRow = overlay.querySelector('[data-role="size-row"]');
+  const backBtn = overlay.querySelector('[data-role="back-btn"]');
   const startBtn = overlay.querySelector('[data-role="start-btn"]');
   const hintEl = overlay.querySelector('[data-role="hint"]');
 
@@ -84,7 +128,7 @@ export function createMpLobby({
 
   let currentRoom = null;
   let currentUid = null;
-  let isHost = false;
+  let autoStartedKey = null;
 
   if (Array.isArray(sizes) && sizes.length > 0) {
     sizeGroup.classList.remove('hidden');
@@ -95,22 +139,30 @@ export function createMpLobby({
     sizeGroup.classList.add('hidden');
   }
 
+  backBtn.addEventListener('click', () => {
+    window.location.href = backHref || getCategoryBackHref();
+  });
+
   orderRow.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-order]');
-    if (!btn || !isHost || !currentRoom) return;
-    const nextOrder = btn.dataset.order;
-    if (onUpdateSettings) onUpdateSettings({ orderMode: nextOrder });
+    if (!btn || !currentRoom || !currentUid) return;
+    const myField = currentRoom.p1Id === currentUid ? 'voteP1' : 'voteP2';
+    if (onUpdateSettings) {
+      onUpdateSettings({ [myField]: btn.dataset.order });
+    }
   });
 
   sizeRow.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-size]');
-    if (!btn || !isHost || !currentRoom) return;
+    if (!btn || !currentRoom) return;
     const nextSize = Number(btn.dataset.size);
-    if (onUpdateSettings) onUpdateSettings({ pendingSize: nextSize });
+    if (onUpdateSettings) {
+      onUpdateSettings({ pendingSize: nextSize });
+    }
   });
 
   startBtn.addEventListener('click', () => {
-    if (!isHost || !currentRoom) return;
+    if (!currentRoom || !currentRoom.voteP1 || !currentRoom.voteP2) return;
     if (onStart) onStart(currentRoom);
   });
 
@@ -120,40 +172,63 @@ export function createMpLobby({
 
     if (!room || room.phase !== 'setup') {
       overlay.classList.add('hidden');
+      autoStartedKey = null;
       return;
     }
 
     overlay.classList.remove('hidden');
-    isHost = room.p1Id === myUid;
 
-    p1El.textContent = room.p1Name || '방장';
-    p2El.textContent = room.p2Name || '입장 대기';
+    const amP1 = room.p1Id === myUid;
+    const myVote = amP1 ? room.voteP1 : room.voteP2;
+    const oppVote = amP1 ? room.voteP2 : room.voteP1;
+    const myName = amP1 ? (room.p1Name || '나') : (room.p2Name || '나');
+    const oppName = amP1 ? (room.p2Name || '상대') : (room.p1Name || '상대');
 
-    const activeOrder = room.orderMode || 'random';
+    meNameEl.textContent = `${myName} (나)`;
+    oppNameEl.textContent = oppName;
+    meVoteEl.textContent = voteLabel(myVote);
+    oppVoteEl.textContent = voteLabel(oppVote);
+    meCard.classList.toggle('voted', Boolean(myVote));
+    oppCard.classList.toggle('voted', Boolean(oppVote));
+
+    const voteCount = (room.voteP1 ? 1 : 0) + (room.voteP2 ? 1 : 0);
+    badgeEl.textContent = `투표 ${voteCount}/2`;
+
     orderRow.querySelectorAll('button[data-order]').forEach((btn) => {
-      const val = btn.dataset.order;
-      btn.classList.toggle('active', val === activeOrder);
-      btn.disabled = !isHost;
-      if (val === 'first') btn.textContent = isHost ? '나 선공' : `${room.p1Name || '방장'} 선공`;
-      if (val === 'second') btn.textContent = isHost ? '상대 선공' : '나 선공';
+      btn.classList.toggle('active', btn.dataset.order === myVote);
+      btn.disabled = false;
     });
 
     if (Array.isArray(sizes) && sizes.length > 0) {
       const activeSize = Number(room.pendingSize ?? defaultSize ?? sizes[0].val);
       sizeRow.querySelectorAll('button[data-size]').forEach((btn) => {
         btn.classList.toggle('active', Number(btn.dataset.size) === activeSize);
-        btn.disabled = !isHost;
+        btn.disabled = false;
       });
     }
 
-    if (isHost) {
+    if (room.voteP1 && room.voteP2) {
       startBtn.disabled = false;
-      startBtn.textContent = '게임 시작';
-      hintEl.textContent = '선후공 및 판 크기 설정 후 시작 버튼 클릭';
+      startBtn.textContent = '시작 중...';
+      hintEl.textContent = '투표 완료 · 순서 판정 후 자동 시작';
+      // 양쪽 중복 랜덤 방지를 위해 내부적으로 p1Id 클라이언트가 자동 시작 커밋 수행 (UI는 완전 동일)
+      const startKey = `${room.id}_${room.voteP1}_${room.voteP2}_${room.pendingSize ?? ''}`;
+      if (amP1 && autoStartedKey !== startKey) {
+        autoStartedKey = startKey;
+        setTimeout(() => {
+          if (currentRoom && currentRoom.phase === 'setup' && currentRoom.voteP1 && currentRoom.voteP2) {
+            if (onStart) onStart(currentRoom);
+          }
+        }, 420);
+      }
+    } else if (myVote) {
+      startBtn.disabled = true;
+      startBtn.textContent = '상대 투표 대기';
+      hintEl.textContent = '상대가 선/후/랜덤 중 하나를 고르면 자동 시작';
     } else {
       startBtn.disabled = true;
-      startBtn.textContent = '방장 시작 대기...';
-      hintEl.textContent = '방장 설정 변경 시 화면 즉시 반영';
+      startBtn.textContent = '선후공 선택 필요';
+      hintEl.textContent = '선공 / 후공 / 랜덤 중 하나 선택';
     }
   }
 

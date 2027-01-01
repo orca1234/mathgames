@@ -8,6 +8,15 @@ import {
   createShuffledGrid,
   getNeighbors,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PX = 260;
@@ -47,6 +56,15 @@ let pScore = 0;
 let aScore = 0;
 let lastText = '-';
 let gameOver = false;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMpP1() { return Boolean(mpRoom && mpUser && mpRoom.p1Id === mpUser.uid); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -167,6 +185,14 @@ function render() {
 
 function playRound(playerCell) {
   if (gameOver) return;
+  if (isMp()) {
+    if (!mpRoom || !mpUser || mpRoom.phase === 'setup') return;
+    const myField = isMpP1() ? 'p1Move' : 'p2Move';
+    if (mpRoom[myField]) return;
+    updateRoom(urlRoomId, { [myField]: playerCell ? `${playerCell.r},${playerCell.c}` : 'PASS' });
+    dom.statusText.textContent = '내 선택 완료 · 상대 제출 대기 중...';
+    return;
+  }
 
   const pPos = pPath[pPath.length - 1];
   const aPos = aPath[aPath.length - 1];
@@ -216,6 +242,12 @@ function playRound(playerCell) {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, p1Move: null, p2Move: null, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   round = 1;
   pGrid = createShuffledGrid();
   aGrid = createShuffledGrid();
@@ -259,4 +291,121 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '종이권투 (Paperboxing)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        p1Move: null,
+        p2Move: null,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({
+          round: 1,
+          p1Grid: createShuffledGrid().flat(),
+          p2Grid: createShuffledGrid().flat(),
+          p1Path: [{ r: 0, c: 0 }],
+          p2Path: [{ r: 0, c: 0 }],
+          p1Score: 0,
+          p2Score: 0,
+          lastText: '-',
+        }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+
+      const st = parseRoomState(room);
+      const amP1 = room.p1Id === user.uid;
+      const g1Flat = Array.isArray(st.p1Grid) && st.p1Grid.length === SIZE * SIZE ? st.p1Grid : createShuffledGrid().flat();
+      const g2Flat = Array.isArray(st.p2Grid) && st.p2Grid.length === SIZE * SIZE ? st.p2Grid : createShuffledGrid().flat();
+      const g1 = Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => g1Flat[r * SIZE + c]));
+      const g2 = Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => g2Flat[r * SIZE + c]));
+      const path1 = Array.isArray(st.p1Path) ? st.p1Path : [{ r: 0, c: 0 }];
+      const path2 = Array.isArray(st.p2Path) ? st.p2Path : [{ r: 0, c: 0 }];
+      const s1 = Number(st.p1Score) || 0;
+      const s2 = Number(st.p2Score) || 0;
+      round = Number(st.round) || 1;
+      lastText = st.lastText || '-';
+
+      if (amP1 && room.phase === 'playing' && room.status === 'playing' && room.p1Move && room.p2Move) {
+        const c1 = room.p1Move === 'PASS' ? null : { r: Number(room.p1Move.split(',')[0]), c: Number(room.p1Move.split(',')[1]) };
+        const c2 = room.p2Move === 'PASS' ? null : { r: Number(room.p2Move.split(',')[0]), c: Number(room.p2Move.split(',')[1]) };
+        const v1 = c1 ? g1[c1.r][c1.c] : 0;
+        const v2 = c2 ? g2[c2.r][c2.c] : 0;
+        const np1 = c1 ? [...path1, c1] : path1;
+        const np2 = c2 ? [...path2, c2] : path2;
+        const ns1 = s1 + (v1 > v2 ? 1 : 0);
+        const ns2 = s2 + (v2 > v1 ? 1 : 0);
+        const done = round >= TOTAL_ROUNDS;
+        const winnerId = done ? (ns1 === ns2 ? 'DRAW' : ns1 > ns2 ? room.p1Id : room.p2Id) : null;
+        updateRoom(urlRoomId, {
+          p1Move: null,
+          p2Move: null,
+          status: done ? 'finished' : 'playing',
+          winnerId,
+          stateJson: JSON.stringify({
+            round: done ? round : round + 1,
+            p1Grid: g1Flat,
+            p2Grid: g2Flat,
+            p1Path: np1,
+            p2Path: np2,
+            p1Score: ns1,
+            p2Score: ns2,
+            lastText: `${v1} vs ${v2}`,
+          }),
+        });
+        return;
+      }
+
+      pGrid = amP1 ? g1 : g2;
+      aGrid = amP1 ? g2 : g1;
+      pPath = amP1 ? path1 : path2;
+      aPath = amP1 ? path2 : path1;
+      pVisited = new Set(pPath.map((p) => `${p.r},${p.c}`));
+      aVisited = new Set(aPath.map((p) => `${p.r},${p.c}`));
+      pScore = amP1 ? s1 : s2;
+      aScore = amP1 ? s2 : s1;
+      gameOver = room.status === 'finished';
+
+      render();
+      if (gameOver) {
+        const title = room.winnerId === 'DRAW' ? '무승부' : room.winnerId === user.uid ? '승리' : '패배';
+        dom.resultTitle.textContent = title;
+        dom.resultDetail.textContent = `최종 점수 나 ${pScore} : 상대 ${aScore}`;
+        dom.statusText.textContent = title;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${pScore}_${aScore}`) {
+          mpRecordedKey = `${urlRoomId}_${pScore}_${aScore}`;
+          recordMatchResult(user.uid, room.winnerId === 'DRAW' ? 'draw' : room.winnerId === user.uid ? 'win' : 'loss');
+        }
+      } else {
+        dom.resultBanner.classList.add('hidden');
+        const mySent = amP1 ? Boolean(room.p1Move) : Boolean(room.p2Move);
+        dom.statusText.textContent = mySent ? '상대 제출 대기 중...' : '파란 강조 인접 칸 클릭하여 선택';
+      }
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

@@ -11,6 +11,15 @@ import {
   getCandidateMoves,
   isFinishCrossed,
 } from './ai.js?v=1';
+import {
+  getUserProfile,
+  parseRoomState,
+  recordMatchResult,
+  subscribeRoom,
+  updateRoom,
+  watchAuth,
+} from '../../firebase-auth.js?v=4';
+import { createMpLobby, pickFirstTurnId } from '../../mp-lobby.js?v=2';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SCALE = 25;
@@ -42,6 +51,16 @@ let turn = 'player';
 let turnCount = 0;
 let gameOver = false;
 let aiTimer = null;
+
+const urlRoomId = new URLSearchParams(window.location.search).get('room');
+let mpUser = null;
+let mpRoom = null;
+let mpUnsub = null;
+let mpRecordedKey = null;
+
+function isMp() { return Boolean(urlRoomId); }
+function isMpP1() { return Boolean(mpRoom && mpUser && mpRoom.p1Id === mpUser.uid); }
+function isMyMpTurn() { return Boolean(mpRoom && mpUser && mpRoom.status === 'playing' && mpRoom.phase !== 'setup' && mpRoom.turnId === mpUser.uid); }
 
 function el(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -148,7 +167,7 @@ function renderTrack() {
   }
 
   // 플레이어 이동 가능 9개 점
-  if (!gameOver && turn === 'player' && playerCar.skip === 0) {
+  if (!gameOver && (isMp() ? isMyMpTurn() : turn === 'player') && playerCar.skip === 0) {
     const moves = getCandidateMoves(playerCar, aiCar);
     for (const m of moves) {
       dom.trackSvg.appendChild(el('line', {
@@ -216,6 +235,44 @@ function finishGame(winner, detail) {
 }
 
 function applyCarMove(who, mv) {
+  if (isMp()) {
+    if (gameOver || !isMyMpTurn()) return;
+    const amP1 = isMpP1();
+    const myCar = { ...playerCar, trail: [...playerCar.trail] };
+    const oppCar = { ...aiCar, trail: [...aiCar.trail] };
+    const nextCrashes = [...crashes];
+    let finished = false;
+    if (mv.crashed) {
+      nextCrashes.push({ x: mv.hit.x, y: mv.hit.y, who: amP1 ? 'player' : 'ai' });
+      myCar.x = mv.restart.x;
+      myCar.y = mv.restart.y;
+      myCar.vx = 0;
+      myCar.vy = 0;
+      myCar.skip = 2;
+      myCar.trail.push({ x: myCar.x, y: myCar.y });
+    } else {
+      const fin = isFinishCrossed(myCar, mv.x, mv.y, myCar.progress);
+      myCar.progress = fin.nextProgress;
+      myCar.x = mv.x;
+      myCar.y = mv.y;
+      myCar.vx = mv.vx;
+      myCar.vy = mv.vy;
+      myCar.trail.push({ x: myCar.x, y: myCar.y });
+      finished = fin.finished;
+    }
+    const p1Car = amP1 ? myCar : oppCar;
+    const p2Car = amP1 ? oppCar : myCar;
+    const nextTurnCount = turnCount + 1;
+    let nextTurnId = amP1 ? mpRoom.p2Id : mpRoom.p1Id;
+    if (!finished && oppCar.skip > 0) {
+      oppCar.skip -= 1;
+      nextTurnId = mpUser.uid;
+    }
+    const stateJson = JSON.stringify({ p1Car, p2Car, crashes: nextCrashes, turnCount: nextTurnCount });
+    if (finished) updateRoom(urlRoomId, { stateJson, status: 'finished', winnerId: mpUser.uid });
+    else updateRoom(urlRoomId, { stateJson, turnId: nextTurnId });
+    return;
+  }
   const car = who === 'player' ? playerCar : aiCar;
   if (who === 'player') turnCount += 1;
 
@@ -275,6 +332,12 @@ function nextTurn(who) {
 }
 
 function startNewGame() {
+  if (isMp()) {
+    if (!mpRoom || !mpUser) return;
+    updateRoom(urlRoomId, { phase: 'setup', voteP1: null, voteP2: null, winnerId: null, status: 'playing' });
+    mpRecordedKey = null;
+    return;
+  }
   clearTimer();
   playerCar = { x: START_X, y: 3, vx: 0, vy: 0, skip: 0, progress: 0, trail: [{ x: START_X, y: 3 }] };
   aiCar = { x: START_X, y: 4, vx: 0, vy: 0, skip: 0, progress: 0, trail: [{ x: START_X, y: 4 }] };
@@ -312,4 +375,79 @@ dom.tabRules.addEventListener('click', () => {
   dom.panelPlay.classList.add('hidden');
 });
 
-startNewGame();
+function initMp() {
+  dom.diffGroup.closest('.option-group').classList.add('hidden');
+  dom.statusText.textContent = '로그인 확인 중...';
+
+  const mpLobby = createMpLobby({
+    gameTitle: '경주로 (Racetrack)',
+    onUpdateSettings: (patch) => updateRoom(urlRoomId, patch),
+    onStart: (r) => {
+      const firstId = pickFirstTurnId(r);
+      mpRecordedKey = null;
+      updateRoom(urlRoomId, {
+        phase: 'playing',
+        firstTurnId: firstId,
+        turnId: firstId,
+        winnerId: null,
+        status: 'playing',
+        stateJson: JSON.stringify({
+          p1Car: { x: START_X, y: 3, vx: 0, vy: 0, skip: 0, progress: 0, trail: [{ x: START_X, y: 3 }] },
+          p2Car: { x: START_X, y: 4, vx: 0, vy: 0, skip: 0, progress: 0, trail: [{ x: START_X, y: 4 }] },
+          crashes: [],
+          turnCount: 0,
+        }),
+      });
+    },
+  });
+
+  watchAuth(async (user) => {
+    if (!user) { dom.statusText.textContent = '허브에서 로그인 후 입장 필요'; return; }
+    mpUser = user;
+    const prof = await getUserProfile(user.uid, true);
+    if (mpUnsub) mpUnsub();
+    mpUnsub = subscribeRoom(urlRoomId, (room) => {
+      if (!room) { dom.statusText.textContent = '존재하지 않는 대전 방'; return; }
+      mpRoom = room;
+      mpLobby.sync(room, user.uid);
+      if (room.p2Id === user.uid && !room.p2Name && prof) updateRoom(urlRoomId, { p2Name: prof.nickname || prof.username });
+
+      const st = parseRoomState(room);
+      const amP1 = room.p1Id === user.uid;
+      const c1 = st.p1Car || { x: START_X, y: 3, vx: 0, vy: 0, skip: 0, progress: 0, trail: [{ x: START_X, y: 3 }] };
+      const c2 = st.p2Car || { x: START_X, y: 4, vx: 0, vy: 0, skip: 0, progress: 0, trail: [{ x: START_X, y: 4 }] };
+      playerCar = amP1 ? c1 : c2;
+      aiCar = amP1 ? c2 : c1;
+      crashes = Array.isArray(st.crashes) ? st.crashes : [];
+      turnCount = Number(st.turnCount) || 0;
+      gameOver = room.status === 'finished';
+
+      dom.hudPVel.textContent = `(${playerCar.vx}, ${playerCar.vy})`;
+      dom.hudAVel.textContent = `(${aiCar.vx}, ${aiCar.vy})`;
+      dom.hudTurns.textContent = String(turnCount);
+
+      if (gameOver) {
+        const won = room.winnerId === user.uid;
+        dom.resultTitle.textContent = won ? '승리' : '패배';
+        dom.resultDetail.textContent = `${turnCount}턴 완주`;
+        dom.hudTurn.textContent = dom.resultTitle.textContent;
+        dom.statusText.textContent = dom.resultTitle.textContent;
+        dom.resultBanner.classList.remove('hidden');
+        if (mpRecordedKey !== `${urlRoomId}_${turnCount}`) {
+          mpRecordedKey = `${urlRoomId}_${turnCount}`;
+          recordMatchResult(user.uid, won ? 'win' : 'loss');
+        }
+      } else {
+        dom.resultBanner.classList.add('hidden');
+        const myTurn = isMyMpTurn();
+        turn = myTurn ? 'player' : 'ai';
+        dom.hudTurn.textContent = myTurn ? '내 차례 (초록)' : '상대 차례';
+        dom.statusText.textContent = myTurn ? '초록 점 클릭하여 이동' : '상대 주행 대기 중...';
+      }
+      renderTrack();
+    });
+  });
+}
+
+if (isMp()) initMp();
+else startNewGame();

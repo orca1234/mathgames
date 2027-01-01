@@ -171,6 +171,96 @@ const MULTI_GAMES = [
       lastMoveText: '시작 상태 1 / 1',
     }),
   },
+  // 조합 게임 8종
+  {
+    key: 'teeko',
+    title: '티코 (Teeko)',
+    href: 'combination/teeko/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'neighbors',
+    title: '이웃 (Neighbors)',
+    href: 'combination/neighbors/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'corners',
+    title: '꼭짓점 (Corners)',
+    href: 'combination/corners/index.html',
+    defaultSize: 7,
+    initState: (size = 7) => ({ size }),
+  },
+  {
+    key: 'amazons',
+    title: '아마존 (Amazons)',
+    href: 'combination/amazons/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'turningpoints',
+    title: '전환점 (Turning Points)',
+    href: 'combination/turningpoints/index.html',
+    defaultSize: 4,
+    initState: (size = 4) => ({ size }),
+  },
+  {
+    key: 'domineering',
+    title: '도미니어링 (Domineering)',
+    href: 'combination/domineering/index.html',
+    defaultSize: 6,
+    initState: (size = 6) => ({ size }),
+  },
+  {
+    key: 'catsdogs',
+    title: '고양이와 개 (Cats and Dogs)',
+    href: 'combination/catsdogs/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'sim',
+    title: '심 (Sim)',
+    href: 'combination/sim/index.html',
+    initState: () => ({}),
+  },
+  // 위험과 보상 3종
+  {
+    key: 'undercut',
+    title: '짤 (Undercut)',
+    href: 'riskandreword/undercut/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'paperboxing',
+    title: '종이권투 (Paperboxing)',
+    href: 'riskandreword/paperboxing/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'racetrack',
+    title: '경주로 (Racetrack)',
+    href: 'riskandreword/racetrack/index.html',
+    initState: () => ({}),
+  },
+  // 정보 게임 3종
+  {
+    key: 'mastermind',
+    title: '숫자야구 (Mastermind)',
+    href: 'information/mastermind/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'lap',
+    title: 'LAP',
+    href: 'information/lap/index.html',
+    initState: () => ({}),
+  },
+  {
+    key: 'battleship',
+    title: '배틀쉽 (Battleship)',
+    href: 'information/battleship/index.html',
+    initState: () => ({}),
+  },
 ];
 
 let currentUser = null;
