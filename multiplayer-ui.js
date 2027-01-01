@@ -22,10 +22,11 @@ import {
   subscribeFriendships,
   subscribeIncomingInvites,
   subscribeSiteSettings,
+  updateMyFriendCode,
   updateMyNickname,
   updateMyPassword,
   watchAuth,
-} from './firebase-auth.js?v=6';
+} from './firebase-auth.js?v=7';
 
 function getTttWinK(n) {
   if (n <= 3) return 3;
@@ -554,6 +555,13 @@ function openProfileModal() {
         </div>
       </div>
       <div class="mp-section">
+        <label class="mp-section-title" for="pf-code">친구 코드 변경 (중복 불가)</label>
+        <div class="mp-row-inline">
+          <input id="pf-code" class="mp-input" type="text" maxlength="12" value="${myProfile.friendCode || ''}" placeholder="영문/숫자/#/_ 3~12자" />
+          <button type="button" class="mp-btn-sm primary" id="pf-code-save">변경</button>
+        </div>
+      </div>
+      <div class="mp-section">
         <label class="mp-section-title" for="pf-pw">새 비밀번호 (6자 이상)</label>
         <div class="mp-row-inline">
           <input id="pf-pw" class="mp-input" type="password" placeholder="변경 시 입력" />
@@ -575,6 +583,21 @@ function openProfileModal() {
       renderBar();
       msgEl.className = 'mp-msg ok';
       msgEl.textContent = '닉네임 변경 완료';
+    } catch (err) {
+      msgEl.textContent = err?.message || '변경 실패';
+    }
+  });
+
+  backdrop.querySelector('#pf-code-save').addEventListener('click', async () => {
+    msgEl.className = 'mp-msg';
+    try {
+      myProfile = await updateMyFriendCode(currentUser.uid, backdrop.querySelector('#pf-code').value);
+      backdrop.querySelector('#pf-code').value = myProfile.friendCode;
+      const codeStrong = backdrop.querySelector('.mp-code-card strong');
+      if (codeStrong) codeStrong.textContent = `${myProfile.username} · ${myProfile.friendCode}`;
+      renderBar();
+      msgEl.className = 'mp-msg ok';
+      msgEl.textContent = '친구 코드 변경 완료';
     } catch (err) {
       msgEl.textContent = err?.message || '변경 실패';
     }

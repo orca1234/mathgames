@@ -353,6 +353,22 @@ export async function updateMyNickname(uid, rawNickname) {
   return getUserProfile(uid, true);
 }
 
+// 내 친구 코드 변경 (중복 검사 포함)
+export async function updateMyFriendCode(uid, rawCode) {
+  const code = (rawCode || '').trim().toUpperCase();
+  if (!/^[A-Z0-9#_]{3,12}$/.test(code)) {
+    throw new Error('영문/숫자/#/_ 3~12자 입력 필요');
+  }
+  const q = query(collection(db, 'users'), where('friendCode', '==', code));
+  const snap = await getDocs(q);
+  const taken = snap.docs.some((d) => d.id !== uid);
+  if (taken) {
+    throw new Error('이미 사용 중인 친구 코드');
+  }
+  await updateDoc(doc(db, 'users', uid), { friendCode: code });
+  return getUserProfile(uid, true);
+}
+
 // 내 비밀번호 변경
 export async function updateMyPassword(newPassword) {
   const user = auth.currentUser;
