@@ -555,10 +555,17 @@ function openProfileModal() {
         </div>
       </div>
       <div class="mp-section">
-        <label class="mp-section-title" for="pf-code">친구 코드 변경 (중복 불가)</label>
-        <div class="mp-row-inline">
-          <input id="pf-code" class="mp-input" type="text" maxlength="12" value="${myProfile.friendCode || ''}" placeholder="영문/숫자/#/_ 3~12자" />
-          <button type="button" class="mp-btn-sm primary" id="pf-code-save">변경</button>
+        <span class="mp-section-title">친구 코드 (중복 불가)</span>
+        <div id="pf-code-view" class="mp-row-inline" style="align-items:center;">
+          <strong id="pf-code-text" style="flex:1;padding:0.48rem 0.7rem;border-radius:9px;border:1.5px solid #cbd5e1;font-size:0.9rem;letter-spacing:0.04em;">${myProfile.friendCode || ''}</strong>
+          <button type="button" class="mp-btn-sm primary" id="pf-code-edit">변경</button>
+        </div>
+        <div id="pf-code-editor" class="hidden" style="display:flex;flex-direction:column;gap:0.45rem;">
+          <input id="pf-code" class="mp-input" type="text" maxlength="12" value="${myProfile.friendCode || ''}" placeholder="영문/숫자/#/_ 3~12자" autocomplete="off" />
+          <div class="mp-row-inline" style="justify-content:flex-end;">
+            <button type="button" class="mp-btn-sm" id="pf-code-cancel">취소</button>
+            <button type="button" class="mp-btn-sm primary" id="pf-code-save" style="background:#059669;border-color:#059669;">완료</button>
+          </div>
         </div>
       </div>
       <div class="mp-section">
@@ -573,8 +580,39 @@ function openProfileModal() {
   `;
   document.body.appendChild(backdrop);
 
+  const modalEl = backdrop.querySelector('.mp-modal');
+  modalEl.addEventListener('keydown', (e) => e.stopPropagation());
+  modalEl.addEventListener('keyup', (e) => e.stopPropagation());
+
   const msgEl = backdrop.querySelector('#pf-msg');
   backdrop.querySelector('#mp-close').addEventListener('click', closeModals);
+
+  const codeView = backdrop.querySelector('#pf-code-view');
+  const codeEditor = backdrop.querySelector('#pf-code-editor');
+  const codeText = backdrop.querySelector('#pf-code-text');
+  const codeInput = backdrop.querySelector('#pf-code');
+  const codeSaveBtn = backdrop.querySelector('#pf-code-save');
+
+  function setCodeEditMode(editing) {
+    codeView.classList.toggle('hidden', editing);
+    codeEditor.classList.toggle('hidden', !editing);
+    codeEditor.style.display = editing ? 'flex' : 'none';
+    if (editing) {
+      codeInput.value = myProfile.friendCode || '';
+      codeInput.focus();
+      codeInput.select();
+    }
+  }
+
+  backdrop.querySelector('#pf-code-edit').addEventListener('click', () => {
+    msgEl.textContent = '';
+    setCodeEditMode(true);
+  });
+
+  backdrop.querySelector('#pf-code-cancel').addEventListener('click', () => {
+    msgEl.textContent = '';
+    setCodeEditMode(false);
+  });
 
   backdrop.querySelector('#pf-nick-save').addEventListener('click', async () => {
     msgEl.className = 'mp-msg';
@@ -588,18 +626,23 @@ function openProfileModal() {
     }
   });
 
-  backdrop.querySelector('#pf-code-save').addEventListener('click', async () => {
+  codeSaveBtn.addEventListener('click', async () => {
     msgEl.className = 'mp-msg';
+    codeSaveBtn.disabled = true;
     try {
-      myProfile = await updateMyFriendCode(currentUser.uid, backdrop.querySelector('#pf-code').value);
-      backdrop.querySelector('#pf-code').value = myProfile.friendCode;
+      myProfile = await updateMyFriendCode(currentUser.uid, codeInput.value);
+      codeText.textContent = myProfile.friendCode;
+      codeInput.value = myProfile.friendCode;
       const codeStrong = backdrop.querySelector('.mp-code-card strong');
       if (codeStrong) codeStrong.textContent = `${myProfile.username} · ${myProfile.friendCode}`;
       renderBar();
+      setCodeEditMode(false);
       msgEl.className = 'mp-msg ok';
       msgEl.textContent = '친구 코드 변경 완료';
     } catch (err) {
       msgEl.textContent = err?.message || '변경 실패';
+    } finally {
+      codeSaveBtn.disabled = false;
     }
   });
 
