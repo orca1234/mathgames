@@ -285,6 +285,10 @@ a {
 :root[data-theme="dark"] .seg-btn,
 :root[data-theme="dark"] .mode-btn,
 :root[data-theme="dark"] .mode-btn-wrap,
+:root[data-theme="dark"] .sym-btn,
+:root[data-theme="dark"] .pal-btn,
+:root[data-theme="dark"] .brush-btn,
+:root[data-theme="dark"] .claim-btn,
 :root[data-theme="dark"] .rule-item,
 :root[data-theme="dark"] .board-card,
 :root[data-theme="dark"] .split-panel,
@@ -304,14 +308,34 @@ a {
 :root[data-theme="dark"] .cell-btn,
 :root[data-theme="dark"] .n-input,
 :root[data-theme="dark"] .category-count,
-:root[data-theme="dark"] .last-move-badge {
+:root[data-theme="dark"] .last-move-badge,
+:root[data-theme="dark"] .die-banner,
+:root[data-theme="dark"] .hist-chip,
+:root[data-theme="dark"] .modal-card,
+:root[data-theme="dark"] .modal-stats,
+:root[data-theme="dark"] .grid-box,
+:root[data-theme="dark"] .hand-slot,
+:root[data-theme="dark"] .versus-bar {
   background-color: #0f172a !important;
-  border-color: #334155 !important;
+  border-color: #475569 !important;
   color: #e2e8f0 !important;
 }
 
+:root[data-theme="dark"] .die-value {
+  color: #d8b4fe !important;
+}
+
+:root[data-theme="dark"] .claim-btn:hover {
+  background-color: rgba(22, 163, 74, 0.22) !important;
+  border-color: #4ade80 !important;
+  color: #bbf7d0 !important;
+}
+
 :root[data-theme="dark"] .seg-btn.active,
-:root[data-theme="dark"] .mode-btn.active {
+:root[data-theme="dark"] .mode-btn.active,
+:root[data-theme="dark"] .sym-btn.active,
+:root[data-theme="dark"] .pal-btn.active,
+:root[data-theme="dark"] .brush-btn.active {
   background-color: rgba(56, 189, 248, 0.22) !important;
   border-color: #38bdf8 !important;
   color: #e0f2fe !important;
@@ -327,7 +351,11 @@ a {
 :root[data-theme="dark"] .board-svg,
 :root[data-theme="dark"] .grid-svg,
 :root[data-theme="dark"] .sim-svg,
-:root[data-theme="dark"] .pyramid-svg {
+:root[data-theme="dark"] .pyramid-svg,
+:root[data-theme="dark"] .meadow-svg,
+:root[data-theme="dark"] .wind-wheel-svg,
+:root[data-theme="dark"] .grapes-svg,
+:root[data-theme="dark"] .die-svg {
   background-color: #ffffff;
   border-radius: 12px;
   padding: 4px;
