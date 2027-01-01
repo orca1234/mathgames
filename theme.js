@@ -295,8 +295,23 @@
     toggleBtn.type = 'button';
     toggleBtn.id = 'pen-toggle-btn';
     toggleBtn.className = 'pen-toggle-btn';
-    toggleBtn.textContent = '펜';
-    document.body.appendChild(toggleBtn);
+    toggleBtn.setAttribute('aria-label', '펜 주석 켜기/끄기');
+    toggleBtn.title = '펜 주석';
+    toggleBtn.innerHTML = `
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 20h9"></path>
+        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+      </svg>
+    `;
+
+    // 난이도/옵션 바(.setup-strip) 옆에 배치 (없으면 우측 하단 fallback)
+    const setupStrip = document.querySelector('.setup-strip');
+    if (setupStrip) {
+      toggleBtn.classList.add('inline-in-strip');
+      setupStrip.appendChild(toggleBtn);
+    } else {
+      document.body.appendChild(toggleBtn);
+    }
 
     const toolbar = document.createElement('div');
     toolbar.id = 'pen-toolbar';
@@ -317,7 +332,7 @@
       canvas.classList.toggle('active', on);
       toolbar.classList.toggle('hidden', !on);
       toggleBtn.classList.toggle('active', on);
-      toggleBtn.textContent = on ? '펜 켜짐' : '펜';
+      toggleBtn.setAttribute('aria-pressed', String(on));
     }
 
     toggleBtn.addEventListener('click', () => setActive(!active));
