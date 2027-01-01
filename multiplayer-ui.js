@@ -16,12 +16,13 @@ import {
   respondInvite,
   saveSiteSettings,
   sendFriendRequest,
+  setUserPresence,
   subscribeAllUsers,
   subscribeFriendships,
   subscribeIncomingInvites,
   subscribeSiteSettings,
   watchAuth,
-} from './firebase-auth.js?v=4';
+} from './firebase-auth.js?v=5';
 
 function getTttWinK(n) {
   if (n <= 3) return 3;
@@ -914,6 +915,15 @@ subscribeSiteSettings((settings) => {
   renderSiteBannerAndMaint();
 });
 
+document.addEventListener('visibilitychange', () => {
+  if (currentUser && document.visibilityState === 'visible') {
+    setUserPresence(currentUser.uid, true);
+  }
+});
+window.addEventListener('pagehide', () => {
+  if (currentUser) setUserPresence(currentUser.uid, false);
+});
+
 watchAuth(async (user) => {
   if (unsubFriends) { unsubFriends(); unsubFriends = null; }
   if (unsubInvites) { unsubInvites(); unsubInvites = null; }
@@ -930,6 +940,7 @@ watchAuth(async (user) => {
   }
 
   myProfile = await getUserProfile(user.uid, true);
+  setUserPresence(user.uid, true);
   renderBar();
   renderSiteBannerAndMaint();
 

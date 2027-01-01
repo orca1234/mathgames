@@ -134,6 +134,14 @@ export async function logoutAccount() {
   await signOut(auth);
 }
 
+export async function setUserPresence(uid, online) {
+  if (!uid) return;
+  await updateDoc(doc(db, 'users', uid), {
+    online: Boolean(online),
+    lastSeen: serverTimestamp(),
+  }).catch(() => {});
+}
+
 export function friendshipDocId(uidA, uidB) {
   return uidA < uidB ? `${uidA}_${uidB}` : `${uidB}_${uidA}`;
 }
