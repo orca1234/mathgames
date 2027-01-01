@@ -16,13 +16,16 @@ import {
   respondInvite,
   saveSiteSettings,
   sendFriendRequest,
+  setUserBanned,
   setUserPresence,
   subscribeAllUsers,
   subscribeFriendships,
   subscribeIncomingInvites,
   subscribeSiteSettings,
+  updateMyNickname,
+  updateMyPassword,
   watchAuth,
-} from './firebase-auth.js?v=5';
+} from './firebase-auth.js?v=6';
 
 function getTttWinK(n) {
   if (n <= 3) return 3;
@@ -315,7 +318,7 @@ function renderBar() {
   userBtn.className = 'mp-pill-btn primary';
   userBtn.textContent = myProfile.nickname || myProfile.username;
   userBtn.title = myProfile.friendCode;
-  userBtn.addEventListener('click', openFriendsModal);
+  userBtn.addEventListener('click', openProfileModal);
 
   const outBtn = document.createElement('button');
   outBtn.type = 'button';
@@ -355,7 +358,8 @@ function renderSiteBannerAndMaint() {
   }
 
   let maint = document.getElementById('mp-maint-overlay');
-  const blocked = siteSettings.maintenance && !isAdminProfile(myProfile);
+  const isBanned = Boolean(myProfile?.banned) && !isAdminProfile(myProfile);
+  const blocked = isBanned || (siteSettings.maintenance && !isAdminProfile(myProfile));
   if (blocked) {
     if (!maint) {
       maint = document.createElement('div');
@@ -363,12 +367,23 @@ function renderSiteBannerAndMaint() {
       maint.className = 'mp-maint-overlay';
       document.body.appendChild(maint);
     }
-    maint.innerHTML = `
-      <div class="mp-maint-card">
-        <h3>사이트 점검 중</h3>
-        <p>${siteSettings.maintenanceText || '잠시 후 다시 이용해 주세요.'}</p>
-      </div>
-    `;
+    if (isBanned) {
+      maint.innerHTML = `
+        <div class="mp-maint-card">
+          <h3>접근 제한</h3>
+          <p>관리자에 의해 이용이 제한된 계정입니다.</p>
+          <button type="button" class="mp-submit-btn" id="mp-ban-logout" style="margin-top:0.6rem;">로그아웃</button>
+        </div>
+      `;
+      maint.querySelector('#mp-ban-logout').addEventListener('click', () => logoutAccount());
+    } else {
+      maint.innerHTML = `
+        <div class="mp-maint-card">
+          <h3>사이트 점검 중</h3>
+          <p>${siteSettings.maintenanceText || '잠시 후 다시 이용해 주세요.'}</p>
+        </div>
+      `;
+    }
   } else if (maint) {
     maint.remove();
   }
@@ -463,14 +478,32 @@ function openAdminModal() {
     for (const u of allUsers) {
       const item = document.createElement('div');
       item.className = 'mp-friend-item';
+      const isTargetAdmin = isAdminProfile(u);
+      const isBanned = Boolean(u.banned);
       item.innerHTML = `
         <div class="mp-friend-info">
-          <span>${u.nickname || u.username} <span class="${u.online ? 'mp-online' : 'mp-friend-sub'}">${u.online ? '● 접속 중' : '○ 오프라인'}</span></span>
+          <span>${u.nickname || u.username} <span class="${isBanned ? 'mp-friend-sub' : (u.online ? 'mp-online' : 'mp-friend-sub')}">${isBanned ? '· 차단됨' : (u.online ? '● 접속 중' : '○ 오프라인')}</span></span>
           <span class="mp-friend-sub">${u.username} · ${u.friendCode || ''} · ${u.wins || 0}승 ${u.losses || 0}패</span>
         </div>
-        <button type="button" class="mp-btn-sm danger">전적 초기화</button>
+        <div class="mp-row-inline">
+          ${isTargetAdmin ? '' : `<button type="button" class="mp-btn-sm ${isBanned ? '' : 'danger'}" data-act="ban">${isBanned ? '해제' : '밴'}</button>`}
+          <button type="button" class="mp-btn-sm danger" data-act="reset">전적 초기화</button>
+        </div>
       `;
-      item.querySelector('button').addEventListener('click', async () => {
+      const banBtn = item.querySelector('[data-act="ban"]');
+      if (banBtn) {
+        banBtn.addEventListener('click', async () => {
+          try {
+            await setUserBanned(u.id, !isBanned);
+            msgEl.className = 'mp-msg ok';
+            msgEl.textContent = `${u.nickname || u.username} ${!isBanned ? '차단 완료' : '차단 해제 완료'}`;
+          } catch (err) {
+            msgEl.className = 'mp-msg';
+            msgEl.textContent = err?.message || '처리 실패';
+          }
+        });
+      }
+      item.querySelector('[data-act="reset"]').addEventListener('click', async () => {
         try {
           await resetUserStats(u.id);
           msgEl.className = 'mp-msg ok';
@@ -486,6 +519,82 @@ function openAdminModal() {
 
   adminListRefresh = renderAdminUsers;
   renderAdminUsers();
+}
+
+function openProfileModal() {
+  if (!currentUser || !myProfile) {
+    openAuthModal();
+    return;
+  }
+  closeModals();
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'mp-backdrop';
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) closeModals();
+  });
+
+  backdrop.innerHTML = `
+    <div class="mp-modal" role="dialog" aria-label="내 정보 수정">
+      <div class="mp-modal-head">
+        <h3>내 정보 수정</h3>
+        <button type="button" class="mp-close-btn" id="mp-close">닫기</button>
+      </div>
+      <div class="mp-code-card">
+        <div>
+          <div class="mp-section-title">아이디 / 친구 코드</div>
+          <strong>${myProfile.username} · ${myProfile.friendCode}</strong>
+        </div>
+      </div>
+      <div class="mp-section">
+        <label class="mp-section-title" for="pf-nick">닉네임 변경</label>
+        <div class="mp-row-inline">
+          <input id="pf-nick" class="mp-input" type="text" maxlength="16" value="${myProfile.nickname || ''}" />
+          <button type="button" class="mp-btn-sm primary" id="pf-nick-save">저장</button>
+        </div>
+      </div>
+      <div class="mp-section">
+        <label class="mp-section-title" for="pf-pw">새 비밀번호 (6자 이상)</label>
+        <div class="mp-row-inline">
+          <input id="pf-pw" class="mp-input" type="password" placeholder="변경 시 입력" />
+          <button type="button" class="mp-btn-sm primary" id="pf-pw-save">변경</button>
+        </div>
+      </div>
+      <div class="mp-msg" id="pf-msg"></div>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+
+  const msgEl = backdrop.querySelector('#pf-msg');
+  backdrop.querySelector('#mp-close').addEventListener('click', closeModals);
+
+  backdrop.querySelector('#pf-nick-save').addEventListener('click', async () => {
+    msgEl.className = 'mp-msg';
+    try {
+      myProfile = await updateMyNickname(currentUser.uid, backdrop.querySelector('#pf-nick').value);
+      renderBar();
+      msgEl.className = 'mp-msg ok';
+      msgEl.textContent = '닉네임 변경 완료';
+    } catch (err) {
+      msgEl.textContent = err?.message || '변경 실패';
+    }
+  });
+
+  backdrop.querySelector('#pf-pw-save').addEventListener('click', async () => {
+    msgEl.className = 'mp-msg';
+    try {
+      await updateMyPassword(backdrop.querySelector('#pf-pw').value);
+      backdrop.querySelector('#pf-pw').value = '';
+      msgEl.className = 'mp-msg ok';
+      msgEl.textContent = '비밀번호 변경 완료';
+    } catch (err) {
+      if (err?.code === 'auth/requires-recent-login') {
+        msgEl.textContent = '보안상 로그아웃 후 재로그인 필요';
+      } else {
+        msgEl.textContent = err?.message || '변경 실패';
+      }
+    }
+  });
 }
 
 function closeModals() {

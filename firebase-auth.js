@@ -11,6 +11,7 @@ import {
   setPersistence,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
 import {
   addDoc,
@@ -333,6 +334,33 @@ export async function resetUserStats(uid) {
     losses: 0,
     draws: 0,
   });
+}
+
+// 유저 차단 / 해제 (관리자용)
+export async function setUserBanned(uid, banned) {
+  await updateDoc(doc(db, 'users', uid), {
+    banned: Boolean(banned),
+  });
+}
+
+// 내 닉네임 변경
+export async function updateMyNickname(uid, rawNickname) {
+  const nickname = (rawNickname || '').trim();
+  if (!nickname || nickname.length > 16) {
+    throw new Error('닉네임 1~16자 입력 필요');
+  }
+  await updateDoc(doc(db, 'users', uid), { nickname });
+  return getUserProfile(uid, true);
+}
+
+// 내 비밀번호 변경
+export async function updateMyPassword(newPassword) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('로그인 필요');
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('새 비밀번호 6자 이상 입력 필요');
+  }
+  await updatePassword(user, newPassword);
 }
 
 // 사이트 전역 설정 (공지 배너 / 점검 모드)

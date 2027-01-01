@@ -3,6 +3,7 @@
  */
 
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
+@import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
 
 @font-face {
   font-family: 'GmarketSans';
@@ -44,6 +45,49 @@ h4,
 h1,
 .sim-btn {
   font-weight: 700 !important;
+}
+
+/* 글꼴 프리셋 선택 */
+:root[data-font="pretendard"] h1,
+:root[data-font="pretendard"] h2,
+:root[data-font="pretendard"] h3,
+:root[data-font="pretendard"] h4,
+:root[data-font="pretendard"] .hub-tag,
+:root[data-font="pretendard"] .sub-tag,
+:root[data-font="pretendard"] .category-tag,
+:root[data-font="pretendard"] .rule-tag,
+:root[data-font="pretendard"] .board-title,
+:root[data-font="pretendard"] .result-banner strong,
+:root[data-font="pretendard"] .sim-btn {
+  font-family: 'Pretendard', sans-serif !important;
+}
+:root[data-font="jua"] body,
+:root[data-font="jua"] button,
+:root[data-font="jua"] input,
+:root[data-font="jua"] select,
+:root[data-font="jua"] h1,
+:root[data-font="jua"] h2,
+:root[data-font="jua"] h3,
+:root[data-font="jua"] h4,
+:root[data-font="jua"] .hub-tag,
+:root[data-font="jua"] .sub-tag,
+:root[data-font="jua"] .category-tag,
+:root[data-font="jua"] .rule-tag {
+  font-family: 'Jua', 'Pretendard', sans-serif !important;
+}
+:root[data-font="system"] body,
+:root[data-font="system"] button,
+:root[data-font="system"] input,
+:root[data-font="system"] select,
+:root[data-font="system"] h1,
+:root[data-font="system"] h2,
+:root[data-font="system"] h3,
+:root[data-font="system"] h4,
+:root[data-font="system"] .hub-tag,
+:root[data-font="system"] .sub-tag,
+:root[data-font="system"] .category-tag,
+:root[data-font="system"] .rule-tag {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif !important;
 }
 
 h2,
@@ -650,4 +694,201 @@ a {
 :root[data-theme="dark"] .rules-intro-tag {
   background: rgba(14, 165, 233, 0.22);
   color: #7dd3fc;
+}
+
+/* 규칙 스텝 슬라이드 & 글꼴 팝업 & 펜 주석 도구 */
+.rules-slide-box {
+  background: #f0f9ff;
+  border: 1.5px solid #bae6fd;
+  border-radius: 14px;
+  padding: 1.25rem;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  justify-content: center;
+}
+.rules-slide-label {
+  align-self: flex-start;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 0.2rem 0.65rem;
+  border-radius: 9999px;
+}
+.rules-slide-text {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.58;
+  color: #0f172a;
+}
+.rules-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.rules-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #cbd5e1;
+  cursor: pointer;
+  transition: width 0.18s ease, background-color 0.18s ease;
+}
+.rules-dot.active {
+  width: 22px;
+  background: #0284c7;
+}
+.rules-intro-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.font-popover {
+  position: fixed;
+  right: 1rem;
+  bottom: 3.7rem;
+  z-index: 9999;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.2);
+}
+.font-popover.hidden { display: none !important; }
+.font-opt-btn {
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.45rem 0.8rem;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.font-opt-btn:hover { background: #f1f5f9; }
+.font-opt-btn.active { background: #0284c7; color: #ffffff; }
+
+.pen-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  pointer-events: none;
+  touch-action: none;
+}
+.pen-canvas.active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.pen-toggle-btn {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 9998;
+  padding: 0.42rem 0.9rem;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+}
+.pen-toggle-btn.active {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+.pen-toolbar {
+  position: fixed;
+  left: 1rem;
+  bottom: 3.7rem;
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 2rem);
+  padding: 7px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.2);
+}
+.pen-toolbar.hidden { display: none !important; }
+.pen-swatches { display: flex; align-items: center; gap: 5px; }
+.pen-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 2px solid #cbd5e1;
+  cursor: pointer;
+}
+.pen-swatch.active { border-color: #0f172a; transform: scale(1.12); }
+.pen-tool-btn {
+  padding: 0.3rem 0.6rem;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pen-tool-btn.active { background: #0284c7; border-color: #0284c7; color: #ffffff; }
+
+:root[data-theme="dark"] .rules-slide-box {
+  background: #0f172a;
+  border-color: #38bdf8;
+}
+:root[data-theme="dark"] .rules-slide-label {
+  background: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
+}
+:root[data-theme="dark"] .rules-slide-text { color: #f1f5f9; }
+:root[data-theme="dark"] .font-popover,
+:root[data-theme="dark"] .pen-toolbar,
+:root[data-theme="dark"] .pen-toggle-btn {
+  background: rgba(15, 23, 42, 0.94);
+  border-color: #475569;
+  color: #f1f5f9;
+}
+:root[data-theme="dark"] .pen-toggle-btn.active {
+  background: #dc2626;
+  border-color: #f87171;
+  color: #ffffff;
+}
+:root[data-theme="dark"] .font-opt-btn { color: #e2e8f0; }
+:root[data-theme="dark"] .font-opt-btn:hover { background: #1e293b; }
+:root[data-theme="dark"] .pen-tool-btn {
+  background: #1e293b;
+  border-color: #475569;
+  color: #f1f5f9;
+}
+:root[data-theme="dark"] .pen-swatch.active { border-color: #f8fafc; }
+
+@media (max-width: 600px) {
+  .font-popover {
+    right: 50%;
+    transform: translateX(50%);
+    bottom: 3.4rem;
+  }
+  .pen-toggle-btn {
+    left: 0.6rem;
+    bottom: 0.65rem;
+    padding: 0.36rem 0.72rem;
+    font-size: 0.74rem;
+  }
+  .pen-toolbar {
+    left: 0.6rem;
+    bottom: 3.4rem;
+  }
 }
